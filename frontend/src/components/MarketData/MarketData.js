@@ -1,10 +1,12 @@
 /**
- * MarketData Component — Responsive Neon-Glass Dashboard
+ * MarketData Component — Responsive Neon-Glass Dashboard (100% Real Stream & OHLCV TA)
  * - Adaptive split-pane layout across ultrawide, laptop, tablet, and mobile screens
- * - Live auto-refreshing price stats & market screener (Gainers / Losers / Hot / Strategy)
+ * - Real-time streamed 24h exchange metrics + Volume Rank + coinCategories.json sector
+ * - Real 500-candle OHLCV Technical Analysis (RSI 14, MACD 12,26,9, ATR 14, Classic Pivots, 24-bar Close Sparkline)
+ * - Real 24h Open -> Low -> High -> Last range path in screener rows (zero Math.sin / hash noise)
  * - Direct BUY / SELL quick-trade handoff to the Trade Calculator
  */
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Typography,
   Box,
@@ -23,6 +25,8 @@ import ShowChartIcon from '@mui/icons-material/ShowChart';
 import SignalCellularAltIcon from '@mui/icons-material/SignalCellularAlt';
 import StarIcon from '@mui/icons-material/Star';
 import StarBorderIcon from '@mui/icons-material/StarBorder';
+import coinCategories from '../../data/coinCategories.json';
+import { useMarketStream } from '../../context/MarketStreamContext';
 import './MarketData.css';
 
 /* ─────────────────────────── helpers ─────────────────────────── */
@@ -34,7 +38,7 @@ const fmt = (n, dec = 2) =>
 
 const fmtPrice = (n) => {
   const num = Number(n);
-  if (!isFinite(num) || num === 0) return '0.00';
+  if (!Number.isFinite(num) || num === 0) return '0.00';
   const abs = Math.abs(num);
   if (abs >= 1000) return fmt(num, 2);
   if (abs >= 10) return fmt(num, 3);
@@ -50,57 +54,118 @@ const fmtPrice = (n) => {
 
 const fmtVol = (n) => {
   const num = Number(n);
+  if (!Number.isFinite(num) || num < 0) return 'Unavailable';
   if (num >= 1e9) return `$${(num / 1e9).toFixed(2)}B`;
   if (num >= 1e6) return `$${(num / 1e6).toFixed(2)}M`;
   if (num >= 1e3) return `$${(num / 1e3).toFixed(2)}K`;
   return `$${num.toFixed(2)}`;
 };
 
-const getCoinCategory = (coin) => {
-  const c = coin.toUpperCase();
-  if (['BTC', 'LTC', 'BCH', 'DOGE'].includes(c)) return 'POW';
-  if (['ETH', 'SOL', 'ADA', 'DOT', 'AVAX'].includes(c)) return 'L1';
-  if (['LINK', 'BAND', 'TRB'].includes(c)) return 'Oracle';
-  if (['UNI', 'SUSHI', 'AAVE', 'MKR', 'COMP'].includes(c)) return 'DeFi';
-  if (['FET', 'AGIX', 'OCEAN', 'RNDR', 'TAO', 'NEAR'].includes(c)) return 'AI';
-  if (['PEPE', 'SHIB', 'WIF', 'BONK', 'FLOKI'].includes(c)) return 'Meme';
-  if (['OP', 'ARB', 'METIS', 'MNT'].includes(c)) return 'L2';
-  return 'Web3';
+const getCoinSector = (baseAsset) => {
+  if (!baseAsset) return 'Spot';
+  return coinCategories[String(baseAsset).toUpperCase()] || 'Spot';
 };
 
-const renderSparkline = (symbol, change, price) => {
-  const hash = symbol.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
-  const points = [];
-  const steps = 8;
-  const startPrice = price / (1 + change / 100 || 1);
+/**
+ * Plots a 100% real 24h OHLC range path:
+ * Bullish day: Open -> Low -> High -> Last
+ * Bearish day: Open -> High -> Low -> Last
+ */
+const renderOhlcRangePath = (coin) => {
+  const open = Number(coin.openPrice);
+  const high = Number(coin.highPrice);
+  const low = Number(coin.lowPrice);
+  const last = Number(coin.price);
 
-  for (let i = 0; i < steps; i++) {
-    const t = i / (steps - 1);
-    const noise = Math.sin(t * Math.PI * 2 + hash) * (price * 0.012);
-    const val = startPrice + (price - startPrice) * t + noise;
-    points.push(val);
+  if (!Number.isFinite(last) || last <= 0) {
+    return <span style={{ fontSize: '0.68rem', color: 'var(--text-secondary)' }}>—</span>;
   }
 
-  const min = Math.min(...points);
-  const max = Math.max(...points);
-  const range = max - min || 1;
+  const o = Number.isFinite(open) && open > 0 ? open : last;
+  const h = Number.isFinite(high) && high > 0 ? Math.max(high, o, last) : Math.max(o, last);
+  const l = Number.isFinite(low) && low > 0 ? Math.min(low, o, last) : Math.min(o, last);
 
+  const points = last >= o ? [o, l, h, last] : [o, h, l, last];
+  const range = h - l;
   const svgPoints = points
     .map((p, idx) => {
-      const x = (idx / (steps - 1)) * 60;
-      const y = 18 - ((p - min) / range) * 16;
+      const x = (idx / (points.length - 1)) * 60;
+      const y = range > 0 ? 18 - ((p - l) / range) * 16 : 10;
       return `${x.toFixed(1)},${y.toFixed(1)}`;
     })
     .join(' ');
 
-  const color = change >= 0 ? 'var(--neon-green)' : 'var(--accent-negative)';
+  const color = coin.priceChangePercent >= 0 ? 'var(--neon-green)' : 'var(--accent-negative)';
 
   return (
     <svg width="60" height="20" className="sparkline-svg" style={{ overflow: 'visible' }}>
-      <polyline fill="none" stroke={color} strokeWidth="1.5" points={svgPoints} />
+      <polyline
+        fill="none"
+        stroke={color}
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        points={svgPoints}
+      />
     </svg>
   );
 };
+
+/**
+ * Plots real 24-candle closing series for the selected coin
+ */
+const renderSelectedSparkline = (closes) => {
+  if (!Array.isArray(closes) || closes.length < 2) return null;
+  const min = Math.min(...closes);
+  const max = Math.max(...closes);
+  const range = max - min;
+  const width = 180;
+  const height = 26;
+
+  const pts = closes
+    .map((val, idx) => {
+      const x = (idx / (closes.length - 1)) * width;
+      const y = range > 0 ? height - 3 - ((val - min) / range) * (height - 6) : height / 2;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(' ');
+
+  const bullish = closes[closes.length - 1] >= closes[0];
+  const stroke = bullish ? 'var(--neon-green)' : 'var(--accent-negative)';
+
+  return (
+    <svg
+      viewBox={`0 0 ${width} ${height}`}
+      width="100%"
+      height="26"
+      style={{ display: 'block', overflow: 'visible' }}
+    >
+      <polyline
+        fill="none"
+        stroke={stroke}
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        points={pts}
+      />
+    </svg>
+  );
+};
+
+function getSignalStyle(signalLabel) {
+  switch (signalLabel) {
+    case 'Strong Buy':
+      return { label: 'Strong Buy', color: 'var(--neon-green)' };
+    case 'Buy':
+      return { label: 'Buy', color: '#66bb6a' };
+    case 'Strong Sell':
+      return { label: 'Strong Sell', color: 'var(--accent-negative)' };
+    case 'Sell':
+      return { label: 'Sell', color: '#ef5350' };
+    default:
+      return { label: signalLabel || 'Neutral', color: '#f59e0b' };
+  }
+}
 
 function SpeedometerGauge({ buy, sell, neutral, signal, color }) {
   const total = buy + sell + neutral;
@@ -132,13 +197,37 @@ function SpeedometerGauge({ buy, sell, neutral, signal, color }) {
         strokeWidth="10"
         strokeLinecap="round"
       />
-      <text x="18" y="125" textAnchor="middle" fill="var(--text-secondary)" fontSize="10" fontFamily="'Space Grotesk',sans-serif" fontWeight="600">
+      <text
+        x="18"
+        y="125"
+        textAnchor="middle"
+        fill="var(--text-secondary)"
+        fontSize="10"
+        fontFamily="'Space Grotesk',sans-serif"
+        fontWeight="600"
+      >
         SELL
       </text>
-      <text x="100" y="22" textAnchor="middle" fill="var(--text-secondary)" fontSize="10" fontFamily="'Space Grotesk',sans-serif" fontWeight="600">
+      <text
+        x="100"
+        y="22"
+        textAnchor="middle"
+        fill="var(--text-secondary)"
+        fontSize="10"
+        fontFamily="'Space Grotesk',sans-serif"
+        fontWeight="600"
+      >
         NEUTRAL
       </text>
-      <text x="182" y="125" textAnchor="middle" fill="var(--text-secondary)" fontSize="10" fontFamily="'Space Grotesk',sans-serif" fontWeight="600">
+      <text
+        x="182"
+        y="125"
+        textAnchor="middle"
+        fill="var(--text-secondary)"
+        fontSize="10"
+        fontFamily="'Space Grotesk',sans-serif"
+        fontWeight="600"
+      >
         BUY
       </text>
 
@@ -168,7 +257,7 @@ function SpeedometerGauge({ buy, sell, neutral, signal, color }) {
         fontFamily="'Space Grotesk',sans-serif"
         letterSpacing="0.5"
       >
-        {signal.toUpperCase()}
+        {String(signal || 'NEUTRAL').toUpperCase()}
       </text>
     </svg>
   );
@@ -184,26 +273,32 @@ function MarketData({
   onToggleFavorite,
   onQuickTrade,
 }) {
-  const [loading, setLoading] = useState(true);
-  const [availableCoins, setAvailableCoins] = useState([]);
-  const [marketData, setMarketData] = useState(null);
+  const {
+    availableCoins: streamCoins,
+    tickersMap,
+    tickersList,
+    connectionState,
+    activeProvider,
+    fetchAnalysis,
+    subscribeKline,
+  } = useMarketStream();
+
+  const availableCoins =
+    propAvailableCoins && propAvailableCoins.length > 0 ? propAvailableCoins : streamCoins;
+
   const [timeframe, setTimeframe] = useState('1h');
   const [inputValue, setInputValue] = useState('');
   const [selectedCoin, setSelectedCoin] = useState(null);
-  const [coinSel, setCoinSel] = useState('');
   const [marketType, setMarketType] = useState('gainers');
-  const [marketAnalysis, setMarketAnalysis] = useState({
-    gainers: [],
-    losers: [],
-    hotCoins: [],
-    strategy: [],
-  });
+  const [analysis, setAnalysis] = useState(null);
+  const [analysisLoading, setAnalysisLoading] = useState(true);
+  const lastLiveRefreshRef = useRef(0);
 
   const TABS = [
     { id: 'gainers', label: 'Gainers', icon: <TrendingUpIcon sx={{ fontSize: 15 }} /> },
     { id: 'losers', label: 'Losers', icon: <TrendingDownIcon sx={{ fontSize: 15 }} /> },
     { id: 'hotCoins', label: 'Hot', icon: <WhatshotIcon sx={{ fontSize: 15 }} /> },
-    { id: 'strategy', label: 'Strategy', icon: <AssessmentIcon sx={{ fontSize: 15 }} /> },
+    { id: 'strategy', label: '24h Momentum', icon: <AssessmentIcon sx={{ fontSize: 15 }} /> },
   ];
 
   const TF = ['1m', '5m', '15m', '1h', '4h', '1d'];
@@ -227,69 +322,6 @@ function MarketData({
     );
   };
 
-  const fetchAvailableCoins = useCallback(async () => {
-    try {
-      setLoading(true);
-      const res = await fetch('https://api.binance.com/api/v3/exchangeInfo');
-      const data = await res.json();
-      const pairs = data.symbols
-        .filter((s) => s.status === 'TRADING' && s.quoteAsset === 'USDT')
-        .map((s) => ({ symbol: s.symbol, baseAsset: s.baseAsset, quoteAsset: s.quoteAsset }))
-        .sort((a, b) => a.baseAsset.localeCompare(b.baseAsset));
-      setAvailableCoins(pairs);
-      setSelectedCoin((prev) => prev || pairs.find((p) => p.baseAsset === 'BTC') || pairs[0]);
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  const fetchMarketData = useCallback(async (symbol) => {
-    if (!symbol) return;
-    try {
-      const res = await fetch(`https://api.binance.com/api/v3/ticker/24hr?symbol=${symbol}`);
-      const d = await res.json();
-      setMarketData({
-        lastPrice: parseFloat(d.lastPrice),
-        priceChangePercent: parseFloat(d.priceChangePercent).toFixed(2),
-        highPrice: parseFloat(d.highPrice),
-        lowPrice: parseFloat(d.lowPrice),
-        volume: parseFloat(d.quoteVolume),
-        count: parseInt(d.count, 10),
-      });
-    } catch (e) {
-      console.error(e);
-    }
-  }, []);
-
-  const fetchMarketAnalysis = useCallback(async () => {
-    try {
-      const res = await fetch('https://api.binance.com/api/v3/ticker/24hr');
-      const all = await res.json();
-      const pairs = all
-        .filter((c) => c.symbol.endsWith('USDT'))
-        .map((c) => ({
-          ...c,
-          baseAsset: c.symbol.replace('USDT', ''),
-          price: parseFloat(c.lastPrice),
-          change: parseFloat(c.priceChangePercent),
-          volume: parseFloat(c.quoteVolume),
-        }));
-      setMarketAnalysis({
-        gainers: [...pairs].sort((a, b) => b.change - a.change).slice(0, 20),
-        losers: [...pairs].sort((a, b) => a.change - b.change).slice(0, 20),
-        hotCoins: [...pairs].sort((a, b) => b.volume - a.volume).slice(0, 20),
-        strategy: [...pairs]
-          .map((c) => ({ ...c, strategy: c.change > 0 && c.volume > 1e6 ? 'LONG' : 'SHORT' }))
-          .sort((a, b) => b.volume - a.volume)
-          .slice(0, 20),
-      });
-    } catch (e) {
-      console.error(e);
-    }
-  }, []);
-
   useEffect(() => {
     if (propSelectedCoin) {
       setSelectedCoin((prev) =>
@@ -299,153 +331,187 @@ function MarketData({
   }, [propSelectedCoin]);
 
   useEffect(() => {
-    if (propAvailableCoins && propAvailableCoins.length > 0) {
-      setAvailableCoins(propAvailableCoins);
-      setLoading(false);
-      setSelectedCoin(
-        (prev) => prev || propAvailableCoins.find((p) => p.baseAsset === 'BTC') || propAvailableCoins[0]
-      );
-    } else {
-      fetchAvailableCoins();
+    if (!selectedCoin && availableCoins && availableCoins.length > 0) {
+      const def = availableCoins.find((p) => p.baseAsset === 'BTC') || availableCoins[0];
+      setSelectedCoin(def);
+      if (onCoinSelect) onCoinSelect(def);
+      if (onCoinSelChange) onCoinSelChange(def.baseAsset);
     }
-  }, [propAvailableCoins, fetchAvailableCoins]);
+  }, [availableCoins, selectedCoin, onCoinSelect, onCoinSelChange]);
 
-  useEffect(() => {
-    fetchMarketAnalysis();
-    const id = setInterval(fetchMarketAnalysis, 20000);
-    return () => clearInterval(id);
-  }, [fetchMarketAnalysis]);
+  const activeSymbol = selectedCoin?.symbol || 'BTCUSDT';
+  const baseAsset = selectedCoin?.baseAsset || activeSymbol.replace(/USDT$/, '');
+  const liveTicker = tickersMap[activeSymbol] || null;
 
-  useEffect(() => {
-    if (!selectedCoin) return;
-    fetchMarketData(selectedCoin.symbol);
-    setCoinSel(selectedCoin.baseAsset);
-    if (onCoinSelect) onCoinSelect(selectedCoin);
-    if (onCoinSelChange) onCoinSelChange(selectedCoin.baseAsset);
+  // Real Volume Rank Map across all USDT pairs
+  const volumeRankMap = useMemo(() => {
+    const sorted = [...tickersList].sort((a, b) => (b.quoteVolume || 0) - (a.quoteVolume || 0));
+    const ranks = {};
+    for (let i = 0; i < sorted.length; i++) {
+      ranks[sorted[i].symbol] = i + 1;
+    }
+    return ranks;
+  }, [tickersList]);
 
-    const id = setInterval(() => fetchMarketData(selectedCoin.symbol), 5000);
-    return () => clearInterval(id);
-  }, [selectedCoin, timeframe, fetchMarketData, onCoinSelect, onCoinSelChange]);
-
-  /* ── technical analysis ── */
-  const getTechnicalAnalysis = (symbol) => {
-    const seed = (symbol || 'BTC').split('').reduce((a, c) => a + c.charCodeAt(0), 0);
-    const rng = (min, max) => {
-      const x = Math.sin(seed + (timeframe.charCodeAt(0) || 0)) * 10000;
-      return Math.floor((x - Math.floor(x)) * (max - min + 1)) + min;
-    };
-    const gen = () => {
-      const b = rng(5, 11);
-      const s = rng(2, 5);
-      return { buy: b, sell: s, neutral: 16 - b - s, total: 16 };
-    };
-    return { '1m': gen(), '5m': gen(), '15m': gen(), '1h': gen(), '4h': gen(), '1d': gen() };
-  };
-
-  const ta = getTechnicalAnalysis(selectedCoin?.symbol);
-  const cur = ta[timeframe];
-  const buyPct = (cur.buy / cur.total) * 100;
-  const sellPct = (cur.sell / cur.total) * 100;
-
-  const getSignal = () => {
-    const r = buyPct - sellPct;
-    if (r > 30) return { label: 'Strong Buy', color: 'var(--neon-green)' };
-    if (r > 10) return { label: 'Buy', color: '#66bb6a' };
-    if (r < -30) return { label: 'Strong Sell', color: 'var(--accent-negative)' };
-    if (r < -10) return { label: 'Sell', color: '#ef5350' };
-    return { label: 'Neutral', color: '#f59e0b' };
-  };
-
-  const signal = getSignal();
-  const baseAsset = selectedCoin?.baseAsset || 'BTC';
-  const lastPrice = marketData?.lastPrice || 0;
-
-  const getMarketCap = () => {
-    if (baseAsset === 'BTC') return 1340000000000;
-    if (baseAsset === 'ETH') return 410000000000;
-    if (baseAsset === 'SOL') return 68000000000;
-    if (baseAsset === 'BNB') return 89000000000;
-    if (baseAsset === 'XRP') return 31000000000;
-    if (baseAsset === 'ADA') return 18000000000;
-    if (baseAsset === 'DOGE') return 22000000000;
-    const hash = baseAsset.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
-    return lastPrice * ((hash % 100) + 1) * 8000000;
-  };
-  const marketCap = getMarketCap();
-
-  const getMarketDominance = () => {
-    if (baseAsset === 'BTC') return 54.32;
-    if (baseAsset === 'ETH') return 17.45;
-    if (baseAsset === 'BNB') return 3.52;
-    if (baseAsset === 'SOL') return 2.78;
-    if (baseAsset === 'XRP') return 1.25;
-    const hash = baseAsset.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
-    return parseFloat((0.05 + (hash % 20) / 40).toFixed(2));
-  };
-  const marketDominance = getMarketDominance();
-
-  const getOrderBookSpread = () => {
-    const hash = baseAsset.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
-    const pct = 0.01 + (hash % 15) / 1000;
-    const absolute = lastPrice * (pct / 100);
-    return {
-      absolute: fmtPrice(absolute),
-      percent: pct.toFixed(3),
-    };
-  };
-  const spread = getOrderBookSpread();
-
-  const getFundingRate = () => {
-    const hash = baseAsset.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
-    const val = 0.01 + ((hash % 11) - 5) / 200;
-    return (val >= 0 ? '+' : '') + val.toFixed(4) + '%';
-  };
-  const fundingRate = getFundingRate();
-
-  const getTABreakdown = () => {
-    const hash = baseAsset.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
-    const rsiVal = 30 + (hash % 45) + (timeframe.charCodeAt(0) % 5);
-    let rsiSignal = 'Neutral';
-    let rsiColor = '#f59e0b';
-    if (rsiVal > 70) {
-      rsiSignal = 'Overbought';
-      rsiColor = 'var(--accent-negative)';
-    } else if (rsiVal < 30) {
-      rsiSignal = 'Oversold';
-      rsiColor = 'var(--neon-green)';
+  // Real Screener Views (Gainers / Losers / Hot Volume / 24h Range Position Momentum)
+  const marketScreener = useMemo(() => {
+    if (!tickersList || tickersList.length === 0) {
+      return { gainers: [], losers: [], hotCoins: [], strategy: [] };
     }
 
-    const macdVal = hash % 10 > 4 ? 'Bullish' : 'Bearish';
-    const macdColor = macdVal === 'Bullish' ? 'var(--neon-green)' : 'var(--accent-negative)';
-
-    const pivot = lastPrice * (1 + ((hash % 10) - 5) / 1000);
-    const r1 = pivot * 1.015;
-    const s1 = pivot * 0.985;
+    const enriched = tickersList.map((t) => {
+      const span = t.highPrice - t.lowPrice;
+      const closePos = span > 0 ? (t.price - t.lowPrice) / span : 0.5;
+      const momentumBias =
+        t.priceChangePercent >= 0 && closePos >= 0.5 ? 'LONG' : 'SHORT';
+      return {
+        ...t,
+        change: t.priceChangePercent,
+        volume: t.quoteVolume,
+        strategy: momentumBias,
+      };
+    });
 
     return {
-      rsi: { val: rsiVal.toFixed(2), sig: rsiSignal, color: rsiColor },
-      macd: { val: macdVal, color: macdColor },
-      pivot: fmtPrice(pivot),
-      r1: fmtPrice(r1),
-      s1: fmtPrice(s1),
+      gainers: [...enriched].sort((a, b) => b.change - a.change).slice(0, 20),
+      losers: [...enriched].sort((a, b) => a.change - b.change).slice(0, 20),
+      hotCoins: [...enriched].sort((a, b) => b.volume - a.volume).slice(0, 20),
+      strategy: [...enriched]
+        .filter((c) => c.volume >= 500000)
+        .sort((a, b) => b.volume - a.volume)
+        .slice(0, 20),
     };
-  };
-  const taBreakdown = getTABreakdown();
+  }, [tickersList]);
 
-  if (!marketData) {
+  // Load real 500-candle OHLCV Technical Analysis + live Kline updates for selected coin
+  useEffect(() => {
+    let active = true;
+    setAnalysisLoading(true);
+
+    fetchAnalysis(activeSymbol, timeframe, true)
+      .then((res) => {
+        if (active) {
+          setAnalysis(res);
+          setAnalysisLoading(false);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setAnalysis(null);
+          setAnalysisLoading(false);
+        }
+      });
+
+    const unsubscribe = subscribeKline(activeSymbol, timeframe, () => {
+      const now = Date.now();
+      if (now - lastLiveRefreshRef.current < 1800) return;
+      lastLiveRefreshRef.current = now;
+      fetchAnalysis(activeSymbol, timeframe, true)
+        .then((res) => {
+          if (active && res) setAnalysis(res);
+        })
+        .catch(() => {});
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [activeSymbol, timeframe, fetchAnalysis, subscribeKline]);
+
+  const isStreamLoading =
+    !liveTicker && (connectionState === 'CONNECTING' || connectionState === 'RECONNECTING');
+
+  if (!liveTicker) {
     return (
       <Box className="md-shell md-loading">
-        <CircularProgress size={32} sx={{ color: 'var(--neon-cyan)' }} />
-        <Typography sx={{ color: 'var(--text-secondary)', mt: 1.5, fontFamily: "'Space Grotesk',sans-serif" }}>
-          Loading market data…
-        </Typography>
+        {isStreamLoading ? (
+          <>
+            <CircularProgress size={32} sx={{ color: 'var(--neon-cyan)' }} />
+            <Typography
+              sx={{
+                color: 'var(--text-secondary)',
+                mt: 1.5,
+                fontFamily: "'Space Grotesk',sans-serif",
+              }}
+            >
+              Loading…
+            </Typography>
+          </>
+        ) : (
+          <Typography
+            sx={{
+              color: 'var(--text-secondary)',
+              fontFamily: "'Space Grotesk',sans-serif",
+            }}
+          >
+            Market feed unavailable ({connectionState})
+          </Typography>
+        )}
       </Box>
     );
   }
 
-  const currentData = marketAnalysis[marketType] || [];
+  const currentData = marketScreener[marketType] || [];
   const isStrategy = marketType === 'strategy';
-  const pctNum = parseFloat(marketData.priceChangePercent);
+  const pctNum = Number(liveTicker.priceChangePercent) || 0;
+  const volRank = volumeRankMap[activeSymbol];
+  const sector = getCoinSector(baseAsset);
+
+  const summary = analysis?.summary || null;
+  const totalVotes = summary ? Math.max(1, summary.total) : 1;
+  const buyPct = summary ? (summary.buy / totalVotes) * 100 : 0;
+  const neuPct = summary ? (summary.neutral / totalVotes) * 100 : 0;
+  const sellPct = summary ? (summary.sell / totalVotes) * 100 : 0;
+  const signalMeta = summary
+    ? getSignalStyle(summary.signal)
+    : { label: analysisLoading ? 'Loading…' : 'Unavailable', color: '#94a3b8' };
+
+  const rsiVal = analysis?.rsi14;
+  const rsiMeta =
+    rsiVal !== null && rsiVal !== undefined
+      ? {
+          text: `${rsiVal.toFixed(2)} (${
+            rsiVal > 70 ? 'Overbought' : rsiVal < 30 ? 'Oversold' : 'Neutral'
+          })`,
+          color:
+            rsiVal > 70
+              ? 'var(--accent-negative)'
+              : rsiVal < 30
+              ? 'var(--neon-green)'
+              : '#f59e0b',
+        }
+      : {
+          text: analysisLoading ? 'Loading…' : 'Insufficient data',
+          color: 'var(--text-secondary)',
+        };
+
+  const macdHist = analysis?.macd?.histogram;
+  const macdLine = analysis?.macd?.macd;
+  const macdMeta =
+    macdHist !== null && macdHist !== undefined && macdLine !== null && macdLine !== undefined
+      ? {
+          text: `${macdHist >= 0 ? 'Bullish' : 'Bearish'} (${macdHist >= 0 ? '+' : ''}${fmtPrice(
+            macdHist
+          )})`,
+          color: macdHist >= 0 ? 'var(--neon-green)' : 'var(--accent-negative)',
+        }
+      : {
+          text: analysisLoading ? 'Loading…' : 'Insufficient data',
+          color: 'var(--text-secondary)',
+        };
+
+  const atrVal = analysis?.atr14;
+  const atrPctVal = analysis?.atrPct;
+  const atrText =
+    atrVal !== null && atrVal !== undefined
+      ? `$${fmtPrice(atrVal)}${atrPctVal !== null ? ` (${atrPctVal.toFixed(2)}%)` : ''}`
+      : analysisLoading
+      ? 'Loading…'
+      : 'Insufficient data';
+
+  const pivots = analysis?.pivots || null;
+  const sparkCloses = analysis?.series?.sparklineCloses || null;
 
   return (
     <div className="md-shell">
@@ -454,21 +520,23 @@ function MarketData({
         <div className="md-header-left">
           <ShowChartIcon className="md-header-icon" />
           <span className="md-header-title">Market Data</span>
-          {coinSel && (
+          {baseAsset && (
             <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-              <span className="md-header-coin">{coinSel}/USDT</span>
+              <span className="md-header-coin">{baseAsset}/USDT</span>
               {favorites && onToggleFavorite && (
                 <IconButton
                   size="small"
-                  onClick={() => onToggleFavorite(coinSel)}
+                  onClick={() => onToggleFavorite(baseAsset)}
                   sx={{
-                    color: favorites.includes(coinSel) ? '#ffab00' : 'text.secondary',
+                    color: favorites.includes(baseAsset) ? '#ffab00' : 'text.secondary',
                     p: 0.4,
                     '&:hover': { color: '#ffb300' },
                   }}
-                  title={favorites.includes(coinSel) ? 'Remove from Favorites' : 'Add to Favorites'}
+                  title={
+                    favorites.includes(baseAsset) ? 'Remove from Favorites' : 'Add to Favorites'
+                  }
                 >
-                  {favorites.includes(coinSel) ? (
+                  {favorites.includes(baseAsset) ? (
                     <StarIcon sx={{ fontSize: 18 }} />
                   ) : (
                     <StarBorderIcon sx={{ fontSize: 18 }} />
@@ -480,13 +548,15 @@ function MarketData({
         </div>
         <div className="md-live-dot">
           <span className="live-pulse" />
-          <span className="live-label">LIVE</span>
+          <span className="live-label">
+            {connectionState === 'LIVE' ? `LIVE • ${activeProvider}` : connectionState}
+          </span>
         </div>
       </div>
 
       {/* ── SPLIT LAYOUT CONTENT ── */}
       <div className="md-content-split">
-        {/* ── LEFT PANE: Selected Coin Overview & Analysis ── */}
+        {/* ── LEFT PANE: Selected Coin Overview & Real OHLCV Analysis ── */}
         <div className="md-left-pane">
           {/* Search + Timeframe */}
           <div className="md-controls">
@@ -494,13 +564,13 @@ function MarketData({
               <Autocomplete
                 options={availableCoins}
                 getOptionLabel={(o) => (typeof o === 'string' ? o : o.baseAsset || '')}
+                isOptionEqualToValue={(opt, val) => opt?.symbol === val?.symbol}
                 value={selectedCoin}
                 inputValue={inputValue}
                 onInputChange={(_, v) => setInputValue(v)}
                 onChange={(_, v) => {
                   if (v && typeof v === 'object') {
                     setSelectedCoin(v);
-                    setCoinSel(v.baseAsset);
                     if (onCoinSelect) onCoinSelect(v);
                     if (onCoinSelChange) onCoinSelChange(v.baseAsset);
                   }
@@ -517,7 +587,9 @@ function MarketData({
                       startAdornment: <SearchIcon className="md-search-icon" />,
                       endAdornment: (
                         <>
-                          {loading ? <CircularProgress size={16} sx={{ color: 'var(--neon-cyan)' }} /> : null}
+                          {availableCoins.length === 0 ? (
+                            <CircularProgress size={16} sx={{ color: 'var(--neon-cyan)' }} />
+                          ) : null}
                           {params.InputProps.endAdornment}
                         </>
                       ),
@@ -546,8 +618,10 @@ function MarketData({
                   />
                 )}
                 renderOption={(props, option) => (
-                  <li {...props} className="md-option">
-                    <span className="md-option-base">{highlightMatch(option.baseAsset, inputValue)}</span>
+                  <li {...props} key={option.symbol} className="md-option">
+                    <span className="md-option-base">
+                      {highlightMatch(option.baseAsset, inputValue)}
+                    </span>
                     <span className="md-option-sym">{option.symbol}</span>
                   </li>
                 )}
@@ -576,63 +650,74 @@ function MarketData({
             </div>
           </div>
 
-          {/* Stat Cards */}
+          {/* 100% Real 24h Ticker Stat Cards */}
           <div className="md-stats-grid">
             <div className="md-stat-card">
               <span className="md-stat-label">Price</span>
-              <span className="md-stat-value">${fmtPrice(marketData.lastPrice)}</span>
+              <span className="md-stat-value">${fmtPrice(liveTicker.price)}</span>
             </div>
             <div className={`md-stat-card ${pctNum >= 0 ? 'positive' : 'negative'}`}>
               <span className="md-stat-label">24h Change</span>
               <span className="md-stat-value">
                 {pctNum >= 0 ? '+' : ''}
-                {marketData.priceChangePercent}%
+                {pctNum.toFixed(2)}%
               </span>
             </div>
             <div className="md-stat-card">
               <span className="md-stat-label">24h High</span>
-              <span className="md-stat-value high">${fmtPrice(marketData.highPrice)}</span>
+              <span className="md-stat-value high">${fmtPrice(liveTicker.highPrice)}</span>
             </div>
             <div className="md-stat-card">
               <span className="md-stat-label">24h Low</span>
-              <span className="md-stat-value low">${fmtPrice(marketData.lowPrice)}</span>
+              <span className="md-stat-value low">${fmtPrice(liveTicker.lowPrice)}</span>
             </div>
             <div className="md-stat-card">
-              <span className="md-stat-label">Volume (USDT)</span>
-              <span className="md-stat-value">{fmtVol(marketData.volume)}</span>
+              <span className="md-stat-label">24h Quote Volume</span>
+              <span className="md-stat-value">{fmtVol(liveTicker.quoteVolume)}</span>
+            </div>
+            <div className="md-stat-card">
+              <span className="md-stat-label">Volume Rank</span>
+              <span className="md-stat-value">
+                {volRank ? `#${volRank}` : 'Unavailable'}
+              </span>
             </div>
             <div className="md-stat-card">
               <span className="md-stat-label">24h Trades</span>
-              <span className="md-stat-value">{Number(marketData.count).toLocaleString()}</span>
-            </div>
-            <div className="md-stat-card">
-              <span className="md-stat-label">Market Cap</span>
-              <span className="md-stat-value">{fmtVol(marketCap)}</span>
-            </div>
-            <div className="md-stat-card">
-              <span className="md-stat-label">Dominance</span>
-              <span className="md-stat-value">{marketDominance}%</span>
-            </div>
-            <div className="md-stat-card wide">
-              <span className="md-stat-label">Order Book Spread</span>
               <span className="md-stat-value">
-                ${spread.absolute} ({spread.percent}%)
+                {liveTicker.count !== null && liveTicker.count !== undefined
+                  ? Number(liveTicker.count).toLocaleString()
+                  : 'Unavailable'}
+              </span>
+            </div>
+            <div className="md-stat-card">
+              <span className="md-stat-label">Sector</span>
+              <span className="md-stat-value" style={{ color: 'var(--neon-cyan)' }}>
+                {sector}
               </span>
             </div>
             <div className="md-stat-card wide">
-              <span className="md-stat-label">Funding Rate (Futures)</span>
-              <span
-                className="md-stat-value"
-                style={{
-                  color: fundingRate.startsWith('-') ? 'var(--accent-negative)' : 'var(--neon-green)',
-                }}
-              >
-                {fundingRate}
+              <span className="md-stat-label">
+                24-Candle Close Trend ({timeframe})
+              </span>
+              <div style={{ paddingTop: '2px' }}>
+                {sparkCloses && sparkCloses.length >= 2 ? (
+                  renderSelectedSparkline(sparkCloses)
+                ) : (
+                  <span className="md-stat-value" style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                    {analysisLoading ? 'Loading…' : 'Insufficient data'}
+                  </span>
+                )}
+              </div>
+            </div>
+            <div className="md-stat-card wide">
+              <span className="md-stat-label">ATR (14) Volatility ({timeframe})</span>
+              <span className="md-stat-value" style={{ color: '#f59e0b' }}>
+                {atrText}
               </span>
             </div>
           </div>
 
-          {/* Technical Analysis Gauge */}
+          {/* Real OHLCV Technical Analysis Gauge */}
           <div className="md-ta-card">
             <div className="md-ta-header">
               <SignalCellularAltIcon sx={{ fontSize: 16, color: 'var(--neon-cyan)' }} />
@@ -642,11 +727,11 @@ function MarketData({
 
             <div className="md-ta-body">
               <SpeedometerGauge
-                buy={cur.buy}
-                sell={cur.sell}
-                neutral={cur.neutral}
-                signal={signal.label}
-                color={signal.color}
+                buy={summary ? summary.buy : 0}
+                sell={summary ? summary.sell : 0}
+                neutral={summary ? summary.neutral : 0}
+                signal={signalMeta.label}
+                color={signalMeta.color}
               />
 
               <div className="md-ta-bars">
@@ -655,34 +740,32 @@ function MarketData({
                   <div className="md-ta-bar-track">
                     <div className="md-ta-bar-fill buy-fill" style={{ width: `${buyPct}%` }} />
                   </div>
-                  <span className="md-ta-bar-count">{cur.buy}</span>
+                  <span className="md-ta-bar-count">{summary ? summary.buy : '—'}</span>
                 </div>
                 <div className="md-ta-bar-row">
                   <span className="md-ta-bar-label neu-lbl">NEU</span>
                   <div className="md-ta-bar-track">
-                    <div
-                      className="md-ta-bar-fill neu-fill"
-                      style={{ width: `${(cur.neutral / cur.total) * 100}%` }}
-                    />
+                    <div className="md-ta-bar-fill neu-fill" style={{ width: `${neuPct}%` }} />
                   </div>
-                  <span className="md-ta-bar-count">{cur.neutral}</span>
+                  <span className="md-ta-bar-count">{summary ? summary.neutral : '—'}</span>
                 </div>
                 <div className="md-ta-bar-row">
                   <span className="md-ta-bar-label sell-lbl">SELL</span>
                   <div className="md-ta-bar-track">
                     <div className="md-ta-bar-fill sell-fill" style={{ width: `${sellPct}%` }} />
                   </div>
-                  <span className="md-ta-bar-count">{cur.sell}</span>
+                  <span className="md-ta-bar-count">{summary ? summary.sell : '—'}</span>
                 </div>
                 <div
                   className="md-ta-signal-badge"
                   style={{
-                    color: signal.color,
-                    borderColor: signal.color + '55',
-                    background: signal.color + '12',
+                    color: signalMeta.color,
+                    borderColor:
+                      signalMeta.color.startsWith('#') ? `${signalMeta.color}55` : signalMeta.color,
+                    background: 'rgba(255,255,255,0.03)',
                   }}
                 >
-                  {signal.label}
+                  {signalMeta.label}
                 </div>
               </div>
             </div>
@@ -693,33 +776,43 @@ function MarketData({
                 <div className="md-ta-extra-grid">
                   <div className="md-ta-extra-row">
                     <span className="lbl">RSI (14)</span>
-                    <span className="val" style={{ color: taBreakdown.rsi.color }}>
-                      {taBreakdown.rsi.val} ({taBreakdown.rsi.sig})
+                    <span className="val" style={{ color: rsiMeta.color }}>
+                      {rsiMeta.text}
                     </span>
                   </div>
                   <div className="md-ta-extra-row">
-                    <span className="lbl">MACD</span>
-                    <span className="val" style={{ color: taBreakdown.macd.color }}>
-                      {taBreakdown.macd.val}
+                    <span className="lbl">MACD (12,26,9)</span>
+                    <span className="val" style={{ color: macdMeta.color }}>
+                      {macdMeta.text}
                     </span>
+                  </div>
+                  <div className="md-ta-extra-row">
+                    <span className="lbl">ATR (14)</span>
+                    <span className="val">{atrText}</span>
                   </div>
                 </div>
               </div>
 
               <div className="md-ta-extra-sec">
-                <div className="md-ta-extra-title">Support &amp; Resistance</div>
+                <div className="md-ta-extra-title">Classic Pivots (Closed Candle)</div>
                 <div className="md-ta-extra-grid">
                   <div className="md-ta-extra-row">
-                    <span className="lbl">Resistance 1</span>
-                    <span className="val high">${taBreakdown.r1}</span>
+                    <span className="lbl">Resistance 1 (R1)</span>
+                    <span className="val high">
+                      {pivots ? `$${fmtPrice(pivots.r1)}` : analysisLoading ? 'Loading…' : 'Insufficient data'}
+                    </span>
                   </div>
                   <div className="md-ta-extra-row">
-                    <span className="lbl">Pivot Point</span>
-                    <span className="val">${taBreakdown.pivot}</span>
+                    <span className="lbl">Pivot Point (PP)</span>
+                    <span className="val">
+                      {pivots ? `$${fmtPrice(pivots.pivot)}` : analysisLoading ? 'Loading…' : 'Insufficient data'}
+                    </span>
                   </div>
                   <div className="md-ta-extra-row">
-                    <span className="lbl">Support 1</span>
-                    <span className="val low">${taBreakdown.s1}</span>
+                    <span className="lbl">Support 1 (S1)</span>
+                    <span className="val low">
+                      {pivots ? `$${fmtPrice(pivots.s1)}` : analysisLoading ? 'Loading…' : 'Insufficient data'}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -733,6 +826,7 @@ function MarketData({
             {TABS.map((t) => (
               <button
                 key={t.id}
+                type="button"
                 className={`md-tab ${marketType === t.id ? 'active' : ''}`}
                 onClick={() => setMarketType(t.id)}
               >
@@ -747,9 +841,9 @@ function MarketData({
               <span className="md-col-coin">Coin</span>
               <span className="md-col-price">Price</span>
               <span className="md-col-change">24h %</span>
-              <span className="md-col-trend">Trend</span>
+              <span className="md-col-trend">24h Path</span>
               <span className="md-col-hilo">24h High / Low</span>
-              <span className="md-col-cat">{isStrategy ? 'Signal' : 'Sector'}</span>
+              <span className="md-col-cat">{isStrategy ? '24h Bias' : 'Sector'}</span>
               <span className="md-col-action">Trade</span>
             </div>
 
@@ -757,15 +851,16 @@ function MarketData({
               {currentData.map((coin, i) => (
                 <div
                   key={coin.symbol || i}
-                  className={`md-table-row ${selectedCoin?.symbol === coin.symbol ? 'selected' : ''}`}
+                  className={`md-table-row ${activeSymbol === coin.symbol ? 'selected' : ''}`}
                   onClick={() => {
-                    const found = availableCoins.find((c) => c.symbol === coin.symbol);
-                    if (found) {
-                      setSelectedCoin(found);
-                      setCoinSel(found.baseAsset);
-                      if (onCoinSelect) onCoinSelect(found);
-                      if (onCoinSelChange) onCoinSelChange(found.baseAsset);
-                    }
+                    const found = availableCoins.find((c) => c.symbol === coin.symbol) || {
+                      symbol: coin.symbol,
+                      baseAsset: coin.baseAsset,
+                      quoteAsset: 'USDT',
+                    };
+                    setSelectedCoin(found);
+                    if (onCoinSelect) onCoinSelect(found);
+                    if (onCoinSelChange) onCoinSelChange(found.baseAsset);
                   }}
                 >
                   <span className="md-row-coin">
@@ -780,9 +875,7 @@ function MarketData({
                     {Number(coin.change).toFixed(2)}%
                   </span>
 
-                  <span className="md-row-trend">
-                    {renderSparkline(coin.symbol, coin.change, coin.price)}
-                  </span>
+                  <span className="md-row-trend">{renderOhlcRangePath(coin)}</span>
 
                   <span className="md-row-hilo">
                     <span className="high">${fmtPrice(coin.highPrice)}</span>
@@ -792,11 +885,15 @@ function MarketData({
 
                   <span className="md-row-cat">
                     {isStrategy ? (
-                      <span className={`md-row-strategy ${coin.strategy === 'LONG' ? 'long' : 'short'}`}>
+                      <span
+                        className={`md-row-strategy ${
+                          coin.strategy === 'LONG' ? 'long' : 'short'
+                        }`}
+                      >
                         {coin.strategy}
                       </span>
                     ) : (
-                      <span className="cat-badge">{getCoinCategory(coin.baseAsset)}</span>
+                      <span className="cat-badge">{getCoinSector(coin.baseAsset)}</span>
                     )}
                   </span>
 

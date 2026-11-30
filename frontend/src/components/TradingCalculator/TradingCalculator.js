@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Box,
   Typography,
@@ -30,6 +30,7 @@ import TargetPriceTab from './TargetPriceTab';
 import DcaCalculatorTab from './DcaCalculatorTab';
 import CompoundGrowthTab from './CompoundGrowthTab';
 import ScaleOutCalculatorTab from './ScaleOutCalculatorTab';
+import { useMarketStream } from '../../context/MarketStreamContext';
 
 import './TradingCalculator.css';
 
@@ -39,7 +40,7 @@ const NEON_CYAN = '#00f0ff';
 const AMBER = '#ffab00';
 
 const fmtPrice = (val) => {
-  if (val === null || val === undefined || isNaN(val)) return '...';
+  if (val === null || val === undefined || Number.isNaN(Number(val))) return 'Loading…';
   const num = Number(val);
   if (num === 0) return '0.00';
   const abs = Math.abs(num);
@@ -56,7 +57,7 @@ const fmtPrice = (val) => {
 const TradingCalculator = ({
   selectedCoin,
   coinSel,
-  availableCoins,
+  availableCoins: propCoins,
   onCoinSelect,
   onCoinSelChange,
   calcEntryPrice,
@@ -66,10 +67,18 @@ const TradingCalculator = ({
   calcPositionType,
   setCalcPositionType,
 }) => {
+  const {
+    availableCoins: streamCoins,
+    tickersMap,
+    connectionState,
+    fetchAnalysis,
+  } = useMarketStream();
+
+  const availableCoins = propCoins && propCoins.length > 0 ? propCoins : streamCoins;
+
   const [activeTab, setActiveTab] = useState(0);
   const [watchlistQuery, setWatchlistQuery] = useState('');
-  const [allTickers, setAllTickers] = useState({});
-  const [coinData, setCoinData] = useState(null);
+  const [pivots, setPivots] = useState(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [mobileWatchlistOpen, setMobileWatchlistOpen] = useState(false);
 
@@ -102,32 +111,6 @@ const TradingCalculator = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entryPrice, exitPrice, positionType]);
 
-  const fetchAllTickers = useCallback(async () => {
-    try {
-      const res = await fetch('https://api.binance.com/api/v3/ticker/24hr');
-      if (!res.ok) return;
-      const data = await res.json();
-      const map = {};
-      data.forEach((item) => {
-        if (item.symbol.endsWith('USDT')) {
-          map[item.symbol] = {
-            price: parseFloat(item.lastPrice),
-            priceChangePercent: parseFloat(item.priceChangePercent),
-          };
-        }
-      });
-      setAllTickers(map);
-    } catch (e) {
-      console.error('Watchlist ticker fetch failed:', e);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchAllTickers();
-    const id = setInterval(fetchAllTickers, 15000);
-    return () => clearInterval(id);
-  }, [fetchAllTickers]);
-
   const activeSymbol = selectedCoin
     ? selectedCoin.symbol
     : coinSel
@@ -135,56 +118,64 @@ const TradingCalculator = ({
     : 'BTCUSDT';
 
   const baseAsset = selectedCoin ? selectedCoin.baseAsset : coinSel || 'BTC';
+  const coinData = tickersMap[activeSymbol] || null;
+  const isConnecting = connectionState === 'CONNECTING' || connectionState === 'RECONNECTING';
 
-  const fetchCoinData = useCallback(async (symbol, isSilent = false, symbolChanged = false) => {
-    if (!isSilent) setIsRefreshing(true);
-    try {
-      const res = await fetch(`https://api.binance.com/api/v3/ticker/24hr?symbol=${symbol}`);
-      if (!res.ok) return;
-      const data = await res.json();
-
-      const last = parseFloat(data.lastPrice);
-      const high = parseFloat(data.highPrice);
-      const low = parseFloat(data.lowPrice);
-      const open = parseFloat(data.openPrice);
-      const vol = parseFloat(data.quoteVolume);
-      const pcp = parseFloat(data.priceChangePercent);
-
-      setCoinData({
-        price: last,
-        priceChangePercent: pcp,
-        highPrice: high,
-        lowPrice: low,
-        openPrice: open,
-        quoteVolume: vol,
-        pivotPoint: (high + low + last) / 3,
-        supportLevel: low * 0.985,
-        resistanceLevel: high * 1.015,
-      });
-
-      if (symbolChanged) {
-        setEntryPrice(last.toString());
-        setExitPrice('');
-        setStopLossPrice('');
-      } else {
-        setEntryPrice((prev) => prev || last.toString());
-      }
-    } catch (e) {
-      console.error('CoinData fetch failed:', e);
-    } finally {
-      if (!isSilent) setTimeout(() => setIsRefreshing(false), 450);
-    }
-  }, []);
-
+  // Sync entry price when user switches symbols or when initial stream price arrives
   useEffect(() => {
     const symbolChanged =
       lastSymbolRef.current !== null && lastSymbolRef.current !== activeSymbol;
-    lastSymbolRef.current = activeSymbol;
+    if (symbolChanged) {
+      lastSymbolRef.current = activeSymbol;
+      if (coinData && coinData.price > 0) {
+        setEntryPrice(String(coinData.price));
+      } else {
+        setEntryPrice('');
+      }
+      setExitPrice('');
+      setStopLossPrice('');
+      return;
+    }
 
-    fetchCoinData(activeSymbol, false, symbolChanged);
-    const id = setInterval(() => fetchCoinData(activeSymbol, true, false), 2000);
-    return () => clearInterval(id);
-  }, [activeSymbol, fetchCoinData]);
+    if (lastSymbolRef.current === null) {
+      lastSymbolRef.current = activeSymbol;
+    }
+
+    if (coinData && coinData.price > 0) {
+      setEntryPrice((prev) => prev || String(coinData.price));
+    }
+  }, [activeSymbol, coinData]);
+
+  // Load real closed-candle Classic Pivots for the top reference strip
+  useEffect(() => {
+    let active = true;
+    setPivots(null);
+    fetchAnalysis(activeSymbol, '1h', false)
+      .then((res) => {
+        if (active && res?.pivots) {
+          setPivots(res.pivots);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [activeSymbol, fetchAnalysis]);
+
+  const handleManualSync = () => {
+    setIsRefreshing(true);
+    if (coinData && coinData.price > 0) {
+      setEntryPrice(String(coinData.price));
+    }
+    fetchAnalysis(activeSymbol, '1h', false, true)
+      .then((res) => {
+        if (res?.pivots) setPivots(res.pivots);
+      })
+      .catch(() => {})
+      .finally(() => {
+        setTimeout(() => setIsRefreshing(false), 350);
+      });
+  };
 
   const TABS = [
     { label: 'PnL & Futures', icon: <BoltIcon sx={{ fontSize: 15 }} /> },
@@ -204,7 +195,7 @@ const TradingCalculator = ({
   const renderWatchlistItems = (closeOnSelect = false) => (
     <>
       {filteredCoins.map((coin) => {
-        const ticker = allTickers[coin.symbol];
+        const ticker = tickersMap[coin.symbol];
         const isSelected = activeSymbol === coin.symbol;
         const priceVal = ticker ? ticker.price : null;
         const changePct = ticker ? ticker.priceChangePercent : null;
@@ -258,7 +249,7 @@ const TradingCalculator = ({
                   color: '#f8fafc',
                 }}
               >
-                {priceVal !== null ? `$${fmtPrice(priceVal)}` : '...'}
+                {priceVal !== null ? `$${fmtPrice(priceVal)}` : isConnecting ? 'Loading…' : 'Unavailable'}
               </Typography>
               {changePct !== null && (
                 <Typography
@@ -287,7 +278,7 @@ const TradingCalculator = ({
             fontFamily: "'Space Grotesk', sans-serif",
           }}
         >
-          No matches found
+          {isConnecting ? 'Loading…' : 'No matches found'}
         </Typography>
       )}
     </>
@@ -597,7 +588,7 @@ const TradingCalculator = ({
             </Tabs>
           </Box>
 
-          {/* Right: Live Price Capsule + Refresh (md+) */}
+          {/* Right: Live Price Capsule + Sync Entry (md+) */}
           <Box sx={{ display: { xs: 'none', md: 'flex' }, alignItems: 'center', gap: 1, flexShrink: 0 }}>
             <Box
               sx={{
@@ -666,10 +657,10 @@ const TradingCalculator = ({
               </Box>
             )}
 
-            <Tooltip title="Refresh Price">
+            <Tooltip title="Sync Entry to Live Market Price">
               <Button
                 size="small"
-                onClick={() => fetchCoinData(activeSymbol, false, false)}
+                onClick={handleManualSync}
                 sx={{ minWidth: 28, height: 28, p: 0, color: NEON_GREEN }}
               >
                 <RefreshIcon sx={{ fontSize: 16 }} className={isRefreshing ? 'spin-icon' : ''} />
@@ -699,13 +690,31 @@ const TradingCalculator = ({
               { label: '24h High', value: `$${fmtPrice(coinData.highPrice)}`, color: NEON_GREEN },
               { label: '24h Low', value: `$${fmtPrice(coinData.lowPrice)}`, color: NEON_RED },
               { label: 'Open', value: `$${fmtPrice(coinData.openPrice)}`, color: NEON_CYAN },
-              { label: 'Volume', value: `$${(coinData.quoteVolume / 1e6).toFixed(2)}M`, color: '#f8fafc' },
-              { label: 'Pivot', value: `$${fmtPrice(coinData.pivotPoint)}`, color: AMBER },
-              { label: 'Support', value: `$${fmtPrice(coinData.supportLevel)}`, color: NEON_GREEN },
-              { label: 'Resistance', value: `$${fmtPrice(coinData.resistanceLevel)}`, color: NEON_RED },
               {
-                label: 'Change',
-                value: `${coinData.priceChangePercent >= 0 ? '+' : ''}${coinData.priceChangePercent.toFixed(2)}%`,
+                label: 'Volume',
+                value: `$${(coinData.quoteVolume / 1e6).toFixed(2)}M`,
+                color: '#f8fafc',
+              },
+              {
+                label: 'Pivot (1h)',
+                value: pivots ? `$${fmtPrice(pivots.pivot)}` : 'Loading…',
+                color: AMBER,
+              },
+              {
+                label: 'Support (S1)',
+                value: pivots ? `$${fmtPrice(pivots.s1)}` : 'Loading…',
+                color: NEON_GREEN,
+              },
+              {
+                label: 'Resistance (R1)',
+                value: pivots ? `$${fmtPrice(pivots.r1)}` : 'Loading…',
+                color: NEON_RED,
+              },
+              {
+                label: '24h Change',
+                value: `${
+                  coinData.priceChangePercent >= 0 ? '+' : ''
+                }${coinData.priceChangePercent.toFixed(2)}%`,
                 color: coinData.priceChangePercent >= 0 ? NEON_GREEN : NEON_RED,
               },
             ].map((item, i) => (

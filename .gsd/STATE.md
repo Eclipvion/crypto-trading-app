@@ -1,12 +1,11 @@
 # STATE.md — Session Memory
 
 ## Current Position
-- **Active Phase:** Phase 0 -> Phase 1 + B1
-- **Spec Status:** `FINALIZED` (`.gsd/SPEC.md`)
-- **Audit Report:** Completed (`.gsd/AUDIT_REPORT.md`)
+- **Completed:** Phase 0, Phase 1 + Phase B1
+- **Active Wave:** Wave 2 — Phase 2A/2B (Pro Charting Workspace) + Phase B2/3 (Market Intelligence: Depth Sync, Large Trades, Futures `fapi`)
 
-## Key Architectural Decisions
-- **Zero Paid / Zero Keys:** `Binance Spot/fapi -> Binance Vision Mirror -> Bybit V5 -> OKX V5`.
-- **Dual-Mode Frontend:** `MarketStreamContext` probes `http://localhost:5000/api/v1/health` first (`backendProvider.js`), automatically degrading to direct browser streaming (`binanceProvider` -> `bybitProvider` -> `okxProvider`) when backend is offline.
-- **Shared Pure-JS Modules:** `taEngine.js`, `exchangeFilters.js`, and `coinCategories.json` mirrored between `backend/src/shared/` and `frontend/src/utils/` + `frontend/src/data/`.
-- **Persistence:** `better-sqlite3` (WAL mode) in `backend/data/eclipvion.db` paired with `IndexedDB` + `localStorage` in `frontend/src/services/storage.js`.
+## Wave 1 Summary
+- **Objective:** Replace all duplicate polling and fake/hash values with centralized multi-provider streaming (`Backend Gateway -> Binance -> Vision -> Bybit -> OKX`) and verified 500-candle `taEngine.js`.
+- **Verification:**
+  - `node --test backend/tests/*.test.js` -> `8/8 passed`
+  - `npm --prefix frontend run build` -> `Compiled successfully` (0 errors, 0 warnings, dedicated Web Worker bundle)

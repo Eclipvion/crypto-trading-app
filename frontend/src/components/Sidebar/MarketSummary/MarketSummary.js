@@ -1,61 +1,67 @@
-import React, { useState, useEffect } from 'react';
+import React, { useMemo } from 'react';
 import { Box, Typography, Tooltip, CircularProgress } from '@mui/material';
 import ShowChartIcon from '@mui/icons-material/ShowChart';
 import TrendingUpIcon from '@mui/icons-material/TrendingUp';
 import TrendingDownIcon from '@mui/icons-material/TrendingDown';
+import { useMarketStream } from '../../../context/MarketStreamContext';
 import './MarketSummary.css';
 
 function MarketSummary() {
-  const [data, setData] = useState({
-    bullishPct: 50,
-    advancers: 0,
-    decliners: 0,
-    total: 0,
-    loading: true
-  });
+  const { tickersList, connectionState } = useMarketStream();
 
-  useEffect(() => {
-    const fetchMarketOverview = async () => {
-      try {
-        const res = await fetch('https://api.binance.com/api/v3/ticker/24hr');
-        if (res.ok) {
-          const allTickers = await res.json();
-          const usdtPairs = allTickers.filter(t => t.symbol.endsWith('USDT'));
-          
-          let advancers = 0;
-          let decliners = 0;
-          
-          usdtPairs.forEach(t => {
-            const pct = parseFloat(t.priceChangePercent);
-            if (pct > 0) advancers++;
-            else if (pct < 0) decliners++;
-          });
-          
-          const total = advancers + decliners;
-          const bullishPct = total > 0 ? Math.round((advancers / total) * 100) : 50;
-          
-          setData({
-            bullishPct,
-            advancers,
-            decliners,
-            total,
-            loading: false
-          });
-        }
-      } catch (e) {
-        console.warn('Error fetching market conditions:', e);
-      }
+  const data = useMemo(() => {
+    if (!tickersList || tickersList.length === 0) {
+      return {
+        bullishPct: null,
+        advancers: 0,
+        decliners: 0,
+        total: 0,
+        hasData: false,
+      };
+    }
+
+    let advancers = 0;
+    let decliners = 0;
+    for (let i = 0; i < tickersList.length; i++) {
+      const pct = tickersList[i].priceChangePercent;
+      if (pct > 0) advancers++;
+      else if (pct < 0) decliners++;
+    }
+
+    const total = advancers + decliners;
+    const bullishPct = total > 0 ? Math.round((advancers / total) * 100) : 50;
+
+    return {
+      bullishPct,
+      advancers,
+      decliners,
+      total,
+      hasData: true,
     };
+  }, [tickersList]);
 
-    fetchMarketOverview();
-    const interval = setInterval(fetchMarketOverview, 30000); // refresh every 30 seconds
-    return () => clearInterval(interval);
-  }, []);
+  const isConnecting = connectionState === 'CONNECTING' || connectionState === 'RECONNECTING';
 
   const getMarketMood = () => {
-    if (data.bullishPct > 53) return { label: 'BULLISH', color: 'var(--neon-green)', desc: 'Buyers are dominating the market volume.' };
-    if (data.bullishPct < 47) return { label: 'BEARISH', color: 'var(--neon-red)', desc: 'Sellers are pushing asset valuations down.' };
-    return { label: 'NEUTRAL', color: '#f59e0b', desc: 'Market consolidating with mixed buy/sell orders.' };
+    if (data.bullishPct > 53) {
+      return {
+        label: 'BULLISH',
+        color: 'var(--neon-green)',
+        desc: 'Advancing USDT pairs outnumber declining pairs over the past 24h.',
+      };
+    }
+    if (data.bullishPct < 47) {
+      return {
+        label: 'BEARISH',
+        color: 'var(--neon-red)',
+        desc: 'Declining USDT pairs outnumber advancing pairs over the past 24h.',
+      };
+    }
+    return {
+      label: 'NEUTRAL',
+      color: '#f59e0b',
+      desc: 'Balanced 24h market breadth across active USDT pairs.',
+    };
   };
 
   const mood = getMarketMood();
@@ -64,38 +70,48 @@ function MarketSummary() {
     <Box className="market-summary-container">
       <Box className="summary-header">
         <ShowChartIcon className="summary-icon" />
-        <Typography variant="caption" className="summary-title">MARKET PULSE</Typography>
+        <Typography variant="caption" className="summary-title">
+          MARKET PULSE
+        </Typography>
       </Box>
 
-      {data.loading ? (
+      {!data.hasData ? (
         <Box className="summary-loading">
-          <CircularProgress size={20} sx={{ color: 'var(--neon-cyan)' }} />
-          <Typography variant="caption" sx={{ color: 'text.secondary', ml: 1 }}>Analyzing feeds...</Typography>
+          {isConnecting ? (
+            <>
+              <CircularProgress size={20} sx={{ color: 'var(--neon-cyan)' }} />
+              <Typography variant="caption" sx={{ color: 'text.secondary', ml: 1 }}>
+                Loading…
+              </Typography>
+            </>
+          ) : (
+            <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+              Unavailable
+            </Typography>
+          )}
         </Box>
       ) : (
         <Box className="summary-content">
           <Box className="mood-row">
-            <Typography className="mood-label">SENTIMENT</Typography>
-            <span className={`mood-badge ${mood.label.toLowerCase()}`}>
-              {mood.label}
-            </span>
+            <Typography className="mood-label">BREADTH</Typography>
+            <span className={`mood-badge ${mood.label.toLowerCase()}`}>{mood.label}</span>
           </Box>
 
           {/* SVG Gauge Bar */}
           <Box className="gauge-bar-wrapper">
             <Tooltip title={mood.desc} arrow placement="top">
               <Box className="gauge-container">
-                <Box 
-                  className="gauge-track" 
-                  style={{ 
-                    background: `linear-gradient(90deg, var(--neon-red) 0%, #f59e0b 50%, var(--neon-green) 100%)` 
+                <Box
+                  className="gauge-track"
+                  style={{
+                    background: `linear-gradient(90deg, var(--neon-red) 0%, #f59e0b 50%, var(--neon-green) 100%)`,
                   }}
                 >
-                  <Box 
-                    className="gauge-mask" 
-                    style={{ 
-                      left: `${data.bullishPct}%` 
-                    }} 
+                  <Box
+                    className="gauge-mask"
+                    style={{
+                      left: `${data.bullishPct}%`,
+                    }}
                   />
                 </Box>
                 <Box className="gauge-needle" style={{ left: `${data.bullishPct}%` }} />
@@ -119,7 +135,7 @@ function MarketSummary() {
                 <Typography className="metric-lbl">Advancers</Typography>
               </Box>
             </Box>
-            
+
             <Box className="metric-box decliners-box">
               <TrendingDownIcon className="metric-icon negative" />
               <Box className="metric-data">

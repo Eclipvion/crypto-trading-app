@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Box,
   Typography,
@@ -27,137 +27,169 @@ import PatternsTab from './PatternsTab';
 import IndicatorsTab from './IndicatorsTab';
 import PredictionsTab from './PredictionsTab';
 
+import { useMarketStream } from '../../context/MarketStreamContext';
+import { computeCachedAnalysis } from '../../services/taWorkerClient';
 import { NEON_GREEN, NEON_RED, NEON_CYAN, AMBER, fmtPrice } from './constants';
 
 const TradingAnalysis = ({
   selectedCoin,
   coinSel,
-  availableCoins,
+  availableCoins: propCoins,
   onCoinSelect,
   onCoinSelChange,
   calcEntryPrice,
   calcExitPrice,
   calcPositionType,
 }) => {
+  const {
+    availableCoins: streamCoins,
+    tickersMap,
+    connectionState,
+    activeProvider,
+    fetchCandles,
+    subscribeKline,
+  } = useMarketStream();
+
+  const availableCoins = propCoins && propCoins.length > 0 ? propCoins : streamCoins;
+
   const [activeTab, setActiveTab] = useState(0);
   const [loading, setLoading] = useState(false);
-  const [coinData, setCoinData] = useState(null);
   const [error, setError] = useState(null);
   const [timeframe, setTimeframe] = useState('1h');
   const [chartMode, setChartMode] = useState('tradingview');
   const [watchlistQuery, setWatchlistQuery] = useState('');
-  const [allTickers, setAllTickers] = useState({});
   const [mobileWatchlistOpen, setMobileWatchlistOpen] = useState(false);
+
+  const [candles, setCandles] = useState([]);
+  const [analysis, setAnalysis] = useState(null);
+  const candlesRef = useRef([]);
+  const lastWorkerRunRef = useRef(0);
 
   const handleTabChange = (_, newValue) => setActiveTab(newValue);
 
-  const fetchAllTickers = async () => {
-    try {
-      const res = await fetch('https://api.binance.com/api/v3/ticker/24hr');
-      if (!res.ok) throw new Error('API error');
-      const data = await res.json();
-      const map = {};
-      data.forEach((item) => {
-        if (item.symbol.endsWith('USDT')) {
-          map[item.symbol] = {
-            price: parseFloat(item.lastPrice),
-            priceChangePercent: parseFloat(item.priceChangePercent),
-          };
+  const activeSymbol = selectedCoin?.symbol || (coinSel ? `${coinSel}USDT` : null);
+  const liveTicker = activeSymbol ? tickersMap[activeSymbol] : null;
+  const isConnecting = connectionState === 'CONNECTING' || connectionState === 'RECONNECTING';
+
+  const loadCandlesAndAnalyze = useCallback(
+    async (forceRefresh = false) => {
+      if (!activeSymbol) return;
+      setLoading(true);
+      setError(null);
+      try {
+        const fetched = await fetchCandles(activeSymbol, timeframe, 500, forceRefresh);
+        candlesRef.current = fetched;
+        setCandles(fetched);
+        const ta = await computeCachedAnalysis(activeSymbol, timeframe, fetched, true);
+        setAnalysis(ta);
+      } catch (err) {
+        setError('Unable to fetch real OHLCV candles from active exchange providers.');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [activeSymbol, timeframe, fetchCandles]
+  );
+
+  useEffect(() => {
+    if (!activeSymbol) return;
+    let active = true;
+
+    (async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const fetched = await fetchCandles(activeSymbol, timeframe, 500, false);
+        if (!active) return;
+        candlesRef.current = fetched;
+        setCandles(fetched);
+        const ta = await computeCachedAnalysis(activeSymbol, timeframe, fetched, true);
+        if (!active) return;
+        setAnalysis(ta);
+      } catch (err) {
+        if (active) {
+          setError('Unable to fetch real OHLCV candles from active exchange providers.');
         }
-      });
-      setAllTickers(map);
-    } catch (e) {
-      console.error('Watchlist tickers fetch failed:', e);
-    }
-  };
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
 
-  useEffect(() => {
-    fetchAllTickers();
-    const interval = setInterval(fetchAllTickers, 15000);
-    return () => clearInterval(interval);
-  }, []);
+    const unsubscribe = subscribeKline(activeSymbol, timeframe, (liveCandle) => {
+      if (!active || !liveCandle) return;
+      const curList = candlesRef.current.slice();
+      if (curList.length === 0) return;
 
-  useEffect(() => {
-    if (selectedCoin) {
-      fetchCoinData(selectedCoin.symbol, timeframe, false);
-      const interval = setInterval(() => {
-        fetchCoinData(selectedCoin.symbol, timeframe, true);
-      }, 2000);
-      return () => clearInterval(interval);
-    }
-  }, [selectedCoin, timeframe]);
-
-  const fetchCoinData = async (symbol, tf, isSilent = false) => {
-    if (!isSilent) setLoading(true);
-    setError(null);
-    try {
-      const res = await fetch(`https://api.binance.com/api/v3/ticker/24hr?symbol=${symbol}`);
-      if (!res.ok) throw new Error('API error');
-      const data = await res.json();
-
-      let scale = 1.0;
-      switch (tf) {
-        case '1m':
-          scale = 0.15;
-          break;
-        case '5m':
-          scale = 0.3;
-          break;
-        case '15m':
-          scale = 0.45;
-          break;
-        case '1h':
-          scale = 0.7;
-          break;
-        case '4h':
-          scale = 0.9;
-          break;
-        case '1d':
-          scale = 1.35;
-          break;
-        default:
-          scale = 1.0;
+      const lastIdx = curList.length - 1;
+      const last = curList[lastIdx];
+      if (liveCandle.time === last.time) {
+        curList[lastIdx] = {
+          ...last,
+          open: liveCandle.open ?? last.open,
+          high: Math.max(last.high, liveCandle.high ?? liveCandle.close),
+          low: Math.min(last.low, liveCandle.low ?? liveCandle.close),
+          close: liveCandle.close,
+          volume: liveCandle.volume ?? last.volume,
+          quoteVolume: liveCandle.quoteVolume ?? last.quoteVolume,
+          isClosed: Boolean(liveCandle.isClosed),
+        };
+      } else if (liveCandle.time > last.time) {
+        curList[lastIdx] = { ...last, isClosed: true };
+        curList.push({ ...liveCandle, isClosed: Boolean(liveCandle.isClosed) });
+        if (curList.length > 500) curList.shift();
+      } else {
+        return;
       }
 
-      const last = parseFloat(data.lastPrice);
-      const origH = parseFloat(data.highPrice);
-      const origL = parseFloat(data.lowPrice);
-      const high = last * (1 + (origH / last - 1) * scale);
-      const low = last * (1 - (1 - origL / last) * scale);
-      const pcp = parseFloat(data.priceChangePercent) * scale;
+      candlesRef.current = curList;
+      setCandles(curList);
 
-      const sentimentStrength = Math.min(Math.max(Math.abs(pcp) * 4, 15), 90);
-      const sentiment = pcp >= 0 ? 'Bullish' : 'Bearish';
+      const now = Date.now();
+      if (liveCandle.isClosed || now - lastWorkerRunRef.current >= 1200) {
+        lastWorkerRunRef.current = now;
+        computeCachedAnalysis(activeSymbol, timeframe, curList, true)
+          .then((ta) => {
+            if (active && ta) setAnalysis(ta);
+          })
+          .catch(() => {});
+      }
+    });
 
-      setCoinData({
-        symbol: data.symbol,
-        price: last,
-        priceChange: last * (pcp / 100),
-        priceChangePercent: pcp,
-        volume: parseFloat(data.volume) * scale,
-        quoteVolume: parseFloat(data.quoteVolume) * scale,
-        openPrice: parseFloat(data.openPrice),
-        highPrice: high,
-        lowPrice: low,
-        supportLevel: low * 0.985,
-        resistanceLevel: high * 1.015,
-        pivotPoint: (high + low + last) / 3,
-        stopLoss: last * (1 - 0.035 * scale),
-        ma20: last * (1 - 0.012 * scale),
-        ma50: last * (1 - 0.025 * scale),
-        ma100: last * (1 - 0.04 * scale),
-        ma200: last * (1 - 0.065 * scale),
-        sentiment,
-        sentimentStrength,
-        volatility: Math.abs(((high - low) / last) * 100),
-        count: parseFloat(data.count),
-      });
-    } catch (err) {
-      if (!isSilent) setError('Failed to load analysis. Please try again.');
-    } finally {
-      if (!isSilent) setLoading(false);
-    }
-  };
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [activeSymbol, timeframe, fetchCandles, subscribeKline]);
+
+  // Build clean real coin snapshot combining 24h stream ticker + latest candle fallback if ticker still arriving
+  const coinData = liveTicker
+    ? {
+        symbol: liveTicker.symbol,
+        price: liveTicker.price,
+        priceChangePercent: liveTicker.priceChangePercent,
+        volume: liveTicker.volume,
+        quoteVolume: liveTicker.quoteVolume,
+        openPrice: liveTicker.openPrice,
+        highPrice: liveTicker.highPrice,
+        lowPrice: liveTicker.lowPrice,
+        count: liveTicker.count,
+        source: liveTicker.source || activeProvider,
+      }
+    : analysis
+    ? {
+        symbol: activeSymbol,
+        price: analysis.price,
+        priceChangePercent:
+          analysis.open > 0 ? ((analysis.price - analysis.open) / analysis.open) * 100 : 0,
+        volume: analysis.volume || 0,
+        quoteVolume: (analysis.volume || 0) * (analysis.price || 0),
+        openPrice: analysis.open,
+        highPrice: analysis.high,
+        lowPrice: analysis.low,
+        count: null,
+        source: activeProvider,
+      }
+    : null;
 
   const TABS = [
     { label: 'Technical', icon: <ShowChartIcon sx={{ fontSize: 15 }} /> },
@@ -175,8 +207,8 @@ const TradingAnalysis = ({
   const renderWatchlistItems = (closeOnSelect = false) => (
     <>
       {filteredCoins.map((coin) => {
-        const ticker = allTickers[coin.symbol];
-        const isSelected = selectedCoin?.symbol === coin.symbol;
+        const ticker = tickersMap[coin.symbol];
+        const isSelected = activeSymbol === coin.symbol;
         const priceVal = ticker ? ticker.price : null;
         const changePercent = ticker ? ticker.priceChangePercent : null;
         const isPos = changePercent >= 0;
@@ -229,7 +261,7 @@ const TradingAnalysis = ({
                   color: '#f8fafc',
                 }}
               >
-                {priceVal !== null ? fmtPrice(priceVal) : '...'}
+                {priceVal !== null ? fmtPrice(priceVal) : isConnecting ? 'Loading…' : 'Unavailable'}
               </Typography>
               {changePercent !== null && (
                 <Typography
@@ -258,11 +290,20 @@ const TradingAnalysis = ({
             fontFamily: "'Space Grotesk', sans-serif",
           }}
         >
-          No matches found
+          {isConnecting ? 'Loading…' : 'No matches found'}
         </Typography>
       )}
     </>
   );
+
+  const pivots = analysis?.pivots || null;
+  const atrPct = analysis?.atrPct ?? null;
+  const overallSignal = analysis?.summary?.signal || 'Neutral';
+  const signalColor = overallSignal.includes('Buy')
+    ? NEON_GREEN
+    : overallSignal.includes('Sell')
+    ? NEON_RED
+    : AMBER;
 
   return (
     <Box
@@ -652,10 +693,10 @@ const TradingAnalysis = ({
                 }}
               >
                 <option value="tradingview" style={{ background: '#0e121a', color: '#f8fafc' }}>
-                  TradingView
+                  TradingView (500 Bars)
                 </option>
                 <option value="simulated" style={{ background: '#0e121a', color: '#f8fafc' }}>
-                  Simulated Chart
+                  Compact SVG (OHLCV)
                 </option>
               </select>
 
@@ -687,7 +728,7 @@ const TradingAnalysis = ({
           </Box>
         </Box>
 
-        {/* ── LIVE PRICE METRICS STRIP ── */}
+        {/* ── LIVE REAL PRICE & CLOSED-CANDLE PIVOT STRIP ── */}
         {coinData && (
           <Box
             sx={{
@@ -707,20 +748,36 @@ const TradingAnalysis = ({
               { label: 'Price', value: fmtPrice(coinData.price), color: '#f8fafc' },
               { label: '24h High', value: fmtPrice(coinData.highPrice), color: NEON_GREEN },
               { label: '24h Low', value: fmtPrice(coinData.lowPrice), color: NEON_RED },
-              { label: 'Open', value: fmtPrice(coinData.openPrice), color: NEON_CYAN },
-              { label: 'Volume', value: `$${(coinData.quoteVolume / 1e6).toFixed(2)}M`, color: '#f8fafc' },
-              { label: 'Pivot', value: fmtPrice(coinData.pivotPoint), color: AMBER },
-              { label: 'Support', value: fmtPrice(coinData.supportLevel), color: NEON_GREEN },
-              { label: 'Resistance', value: fmtPrice(coinData.resistanceLevel), color: NEON_RED },
+              { label: '24h Open', value: fmtPrice(coinData.openPrice), color: NEON_CYAN },
               {
-                label: 'Volatility',
-                value: `${coinData.volatility.toFixed(2)}%`,
-                color: coinData.volatility > 5 ? NEON_RED : AMBER,
+                label: '24h Vol',
+                value: `$${(coinData.quoteVolume / 1e6).toFixed(2)}M`,
+                color: '#f8fafc',
               },
               {
-                label: 'Sentiment',
-                value: coinData.sentiment,
-                color: coinData.sentiment === 'Bullish' ? NEON_GREEN : NEON_RED,
+                label: `Pivot (${timeframe})`,
+                value: pivots ? fmtPrice(pivots.pivot) : loading ? 'Loading…' : 'Insufficient data',
+                color: AMBER,
+              },
+              {
+                label: `Support S1`,
+                value: pivots ? fmtPrice(pivots.s1) : loading ? 'Loading…' : 'Insufficient data',
+                color: NEON_GREEN,
+              },
+              {
+                label: `Resist R1`,
+                value: pivots ? fmtPrice(pivots.r1) : loading ? 'Loading…' : 'Insufficient data',
+                color: NEON_RED,
+              },
+              {
+                label: `ATR% (${timeframe})`,
+                value: atrPct !== null ? `${atrPct.toFixed(2)}%` : loading ? 'Loading…' : 'Insufficient data',
+                color: atrPct !== null && atrPct > 4 ? NEON_RED : AMBER,
+              },
+              {
+                label: `TA Signal`,
+                value: analysis ? overallSignal : loading ? 'Loading…' : 'Unavailable',
+                color: signalColor,
               },
             ].map((item, i) => (
               <Box
@@ -774,7 +831,7 @@ const TradingAnalysis = ({
             p: { xs: 1.25, sm: 2, lg: 2.5 },
           }}
         >
-          {loading && (
+          {loading && candles.length === 0 && (
             <Box
               sx={{
                 display: 'flex',
@@ -793,12 +850,12 @@ const TradingAnalysis = ({
                   fontSize: '0.85rem',
                 }}
               >
-                Fetching market data…
+                Loading 500 OHLCV candles &amp; indicator engine…
               </Typography>
             </Box>
           )}
 
-          {error && (
+          {error && candles.length === 0 && (
             <Box
               sx={{
                 p: 3,
@@ -827,7 +884,12 @@ const TradingAnalysis = ({
               <Box sx={{ textAlign: 'center' }}>
                 <Typography
                   variant="h6"
-                  sx={{ fontFamily: "'Space Grotesk',sans-serif", fontWeight: 700, color: '#f8fafc', mb: 0.5 }}
+                  sx={{
+                    fontFamily: "'Space Grotesk',sans-serif",
+                    fontWeight: 700,
+                    color: '#f8fafc',
+                    mb: 0.5,
+                  }}
                 >
                   Technical Analysis Terminal
                 </Typography>
@@ -844,7 +906,7 @@ const TradingAnalysis = ({
             </Box>
           )}
 
-          {selectedCoin && coinData && !loading && !error && (
+          {selectedCoin && coinData && (candles.length > 0 || !loading) && !error && (
             <>
               {activeTab === 0 && (
                 <TechnicalTab
@@ -852,14 +914,41 @@ const TradingAnalysis = ({
                   coinName={coinSel}
                   timeframe={timeframe}
                   chartMode={chartMode}
+                  candles={candles}
+                  analysis={analysis}
+                  loadingCandles={loading}
+                  activeProvider={activeProvider}
                   calcEntryPrice={calcEntryPrice}
                   calcExitPrice={calcExitPrice}
                   calcPositionType={calcPositionType}
                 />
               )}
-              {activeTab === 1 && <PatternsTab coin={coinData} coinName={coinSel} timeframe={timeframe} />}
-              {activeTab === 2 && <IndicatorsTab coin={coinData} coinName={coinSel} timeframe={timeframe} />}
-              {activeTab === 3 && <PredictionsTab coin={coinData} coinName={coinSel} timeframe={timeframe} />}
+              {activeTab === 1 && (
+                <PatternsTab
+                  coin={coinData}
+                  coinName={coinSel}
+                  timeframe={timeframe}
+                  analysis={analysis}
+                  onRefreshCandles={() => loadCandlesAndAnalyze(true)}
+                />
+              )}
+              {activeTab === 2 && (
+                <IndicatorsTab
+                  coin={coinData}
+                  coinName={coinSel}
+                  timeframe={timeframe}
+                  analysis={analysis}
+                />
+              )}
+              {activeTab === 3 && (
+                <PredictionsTab
+                  coin={coinData}
+                  coinName={coinSel}
+                  timeframe={timeframe}
+                  candles={candles}
+                  analysis={analysis}
+                />
+              )}
             </>
           )}
         </Box>

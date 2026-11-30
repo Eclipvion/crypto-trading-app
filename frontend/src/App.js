@@ -1,17 +1,18 @@
 /**
  * Main Application Component
- * Sets up theme, responsive top bar, macro metrics, live ticker, sidebar navigation,
- * and shared state across MarketData, TradingAnalysis, and TradingCalculator.
+ * Sets up theme, responsive top bar, 100% real exchange macro metrics, live stream ticker,
+ * provider status badge, sidebar navigation, and shared state across views.
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
-import { Box, Typography, AppBar, Toolbar, IconButton } from '@mui/material';
+import { Box, Typography, AppBar, Toolbar, IconButton, Tooltip } from '@mui/material';
 import MenuIcon from '@mui/icons-material/Menu';
 import MarketData from './components/MarketData/MarketData';
 import TradingCalculator from './components/TradingCalculator/TradingCalculator';
 import TradingAnalysis from './components/TradingAnalysis/TradingAnalysis';
 import Sidebar from './components/Sidebar/Sidebar';
+import { useMarketStream } from './context/MarketStreamContext';
 import './App.css';
 
 const theme = createTheme({
@@ -203,54 +204,62 @@ const theme = createTheme({
   },
 });
 
+const CAROUSEL_BASES = ['BTC', 'ETH', 'SOL', 'BNB', 'XRP', 'ADA', 'DOGE'];
+
+function formatCompactUsdVolume(val) {
+  const num = Number(val);
+  if (!Number.isFinite(num) || num <= 0) return 'Unavailable';
+  if (num >= 1e12) return `$${(num / 1e12).toFixed(2)}T`;
+  if (num >= 1e9) return `$${(num / 1e9).toFixed(2)}B`;
+  if (num >= 1e6) return `$${(num / 1e6).toFixed(2)}M`;
+  if (num >= 1e3) return `$${(num / 1e3).toFixed(2)}K`;
+  return `$${num.toFixed(2)}`;
+}
+
+function getStatusColor(connectionState) {
+  switch (connectionState) {
+    case 'LIVE':
+      return '#00e676';
+    case 'REST_FALLBACK':
+    case 'BACKUP_EXCHANGE':
+      return '#00e5ff';
+    case 'CONNECTING':
+    case 'RECONNECTING':
+      return '#ffab00';
+    case 'STALE':
+    case 'DISCONNECTED':
+    default:
+      return '#ff3d00';
+  }
+}
+
 function PriceTicker({ onSelectSymbol }) {
-  const [tickers, setTickers] = useState([
-    { symbol: 'BTCUSDT', name: 'BTC', price: 0, change: 0 },
-    { symbol: 'ETHUSDT', name: 'ETH', price: 0, change: 0 },
-    { symbol: 'SOLUSDT', name: 'SOL', price: 0, change: 0 },
-    { symbol: 'BNBUSDT', name: 'BNB', price: 0, change: 0 },
-    { symbol: 'XRPUSDT', name: 'XRP', price: 0, change: 0 },
-    { symbol: 'ADAUSDT', name: 'ADA', price: 0, change: 0 },
-    { symbol: 'DOGEUSDT', name: 'DOGE', price: 0, change: 0 },
-  ]);
+  const { tickersMap, connectionState } = useMarketStream();
 
-  useEffect(() => {
-    const fetchTickers = async () => {
-      try {
-        const response = await fetch('https://api.binance.com/api/v3/ticker/24hr');
-        const data = await response.json();
+  const tickers = useMemo(
+    () =>
+      CAROUSEL_BASES.map((base) => {
+        const symbol = `${base}USDT`;
+        const live = tickersMap[symbol];
+        return {
+          symbol,
+          name: base,
+          price: live ? live.price : null,
+          change: live ? live.priceChangePercent : null,
+        };
+      }),
+    [tickersMap]
+  );
 
-        setTickers((prev) =>
-          prev.map((ticker) => {
-            const coinData = data.find((c) => c.symbol === ticker.symbol);
-            if (coinData) {
-              return {
-                ...ticker,
-                price: parseFloat(coinData.lastPrice),
-                change: parseFloat(coinData.priceChangePercent),
-              };
-            }
-            return ticker;
-          })
-        );
-      } catch (err) {
-        console.error('Error fetching ticker prices:', err);
-      }
-    };
-
-    fetchTickers();
-    const interval = setInterval(fetchTickers, 10000);
-    return () => clearInterval(interval);
-  }, []);
-
-  const tripleTickers = [...tickers, ...tickers, ...tickers];
+  const tripleTickers = useMemo(() => [...tickers, ...tickers, ...tickers], [tickers]);
+  const isInitialLoading = connectionState === 'CONNECTING' || connectionState === 'RECONNECTING';
 
   return (
     <Box className="ticker-wrap">
       <Box className="ticker-move">
         {tripleTickers.map((ticker, index) => (
           <Box
-            key={index}
+            key={`${ticker.symbol}-${index}`}
             className="ticker-item"
             onClick={() => onSelectSymbol && onSelectSymbol(ticker.name)}
             sx={{ cursor: 'pointer', '&:hover': { bgcolor: 'rgba(255,255,255,0.03)' } }}
@@ -275,24 +284,29 @@ function PriceTicker({ onSelectSymbol }) {
                 color: 'primary.light',
               }}
             >
-              $
-              {ticker.price > 0
-                ? ticker.price > 1
-                  ? ticker.price.toLocaleString(undefined, {
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2,
-                    })
-                  : ticker.price.toFixed(4)
-                : '...'}
+              {ticker.price !== null && ticker.price > 0
+                ? `$${
+                    ticker.price >= 1
+                      ? ticker.price.toLocaleString(undefined, {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })
+                      : ticker.price.toFixed(4)
+                  }`
+                : isInitialLoading
+                ? 'Loading…'
+                : 'Unavailable'}
             </Typography>
-            <Typography
-              variant="caption"
-              className={ticker.change >= 0 ? 'positive-change' : 'negative-change'}
-              sx={{ fontSize: '0.72rem' }}
-            >
-              {ticker.change >= 0 ? '+' : ''}
-              {ticker.change.toFixed(2)}%
-            </Typography>
+            {ticker.change !== null ? (
+              <Typography
+                variant="caption"
+                className={ticker.change >= 0 ? 'positive-change' : 'negative-change'}
+                sx={{ fontSize: '0.72rem' }}
+              >
+                {ticker.change >= 0 ? '+' : ''}
+                {ticker.change.toFixed(2)}%
+              </Typography>
+            ) : null}
           </Box>
         ))}
       </Box>
@@ -301,6 +315,16 @@ function PriceTicker({ onSelectSymbol }) {
 }
 
 function App() {
+  const {
+    availableCoins,
+    tickersMap,
+    tickersList,
+    connectionState,
+    activeProvider,
+    measuredLatencyMs,
+    lastUpdatedAt,
+  } = useMarketStream();
+
   const [selectedCoin, setSelectedCoin] = useState(null);
   const [coinSel, setCoinSel] = useState('');
 
@@ -311,7 +335,6 @@ function App() {
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [viewMode, setViewMode] = useState('market');
-  const [availableCoins, setAvailableCoins] = useState([]);
 
   const [favorites, setFavorites] = useState(() => {
     try {
@@ -339,90 +362,19 @@ function App() {
     });
   };
 
-  const [globalStats, setGlobalStats] = useState({ mcap: '$2.54T', change: 1.8, loading: true });
-  const [fearGreed, setFearGreed] = useState({ value: 68, classification: 'Greed', loading: true });
-  const [gasFees, setGasFees] = useState({ value: 18, loading: true });
-
+  // Initialize or enrich selectedCoin once exchangeInfo symbols arrive
   useEffect(() => {
-    const fetchNavbarData = async () => {
-      try {
-        const res = await fetch('https://api.coinlore.net/api/global/');
-        if (res.ok) {
-          const data = await res.json();
-          if (data && data[0]) {
-            const mcapTrillion = (data[0].total_mcap / 1e12).toFixed(2);
-            const change = parseFloat(data[0].mcap_change);
-            setGlobalStats({ mcap: `$${mcapTrillion}T`, change, loading: false });
-          }
-        }
-      } catch (e) {
-        console.warn('Error fetching global mcap from Coinlore:', e);
+    if (!availableCoins || availableCoins.length === 0) return;
+    setSelectedCoin((prev) => {
+      if (!prev) {
+        const defaultCoin = availableCoins.find((p) => p.baseAsset === 'BTC') || availableCoins[0];
+        setCoinSel(defaultCoin.baseAsset);
+        return defaultCoin;
       }
-
-      try {
-        const res = await fetch('https://api.alternative.me/fng/');
-        if (res.ok) {
-          const data = await res.json();
-          if (data && data.data && data.data[0]) {
-            const value = parseInt(data.data[0].value, 10);
-            const classification = data.data[0].value_classification;
-            setFearGreed({ value, classification, loading: false });
-          }
-        }
-      } catch (e) {
-        console.warn('Error fetching fear & greed:', e);
-      }
-
-      try {
-        const res = await fetch('https://cloudflare-eth.com', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            jsonrpc: '2.0',
-            id: 1,
-            method: 'eth_gasPrice',
-            params: [],
-          }),
-        });
-        if (res.ok) {
-          const json = await res.json();
-          if (json && json.result) {
-            const gasPriceWei = parseInt(json.result, 16);
-            const gasPriceGwei = Math.round(gasPriceWei / 1e9);
-            setGasFees({ value: gasPriceGwei, loading: false });
-          }
-        }
-      } catch (e) {
-        console.warn('Error fetching ETH gas price:', e);
-      }
-    };
-
-    fetchNavbarData();
-    const interval = setInterval(fetchNavbarData, 30000);
-    return () => clearInterval(interval);
-  }, []);
-
-  useEffect(() => {
-    const fetchAvailableCoins = async () => {
-      try {
-        const res = await fetch('https://api.binance.com/api/v3/exchangeInfo');
-        const data = await res.json();
-        const pairs = data.symbols
-          .filter((s) => s.status === 'TRADING' && s.quoteAsset === 'USDT')
-          .map((s) => ({ symbol: s.symbol, baseAsset: s.baseAsset, quoteAsset: s.quoteAsset }))
-          .sort((a, b) => a.baseAsset.localeCompare(b.baseAsset));
-        setAvailableCoins(pairs);
-        if (pairs.length) {
-          const defaultCoin = pairs.find((p) => p.baseAsset === 'BTC') || pairs[0];
-          setSelectedCoin(defaultCoin);
-          setCoinSel(defaultCoin.baseAsset);
-        }
-      } catch (e) {
-        console.error('Error fetching exchange info:', e);
-      }
-    };
-    fetchAvailableCoins();
-  }, []);
+      const enriched = availableCoins.find((p) => p.symbol === prev.symbol);
+      return enriched || prev;
+    });
+  }, [availableCoins]);
 
   useEffect(() => {
     let viewport = document.querySelector('meta[name="viewport"]');
@@ -433,6 +385,54 @@ function App() {
     }
     viewport.content = 'width=device-width, initial-scale=1.0, viewport-fit=cover';
   }, []);
+
+  // 100% Real Exchange Macro Metrics computed from live USDT tickers
+  const macroMetrics = useMemo(() => {
+    const isConnecting = connectionState === 'CONNECTING' || connectionState === 'RECONNECTING';
+    if (!tickersList || tickersList.length === 0) {
+      const fallbackText = isConnecting ? 'Loading…' : 'Unavailable';
+      return {
+        hasData: false,
+        volText: fallbackText,
+        breadthAdvPct: null,
+        breadthDecPct: null,
+        breadthText: fallbackText,
+        btcVolShareText: fallbackText,
+      };
+    }
+
+    let totalQuoteVol = 0;
+    let advancers = 0;
+    let decliners = 0;
+
+    for (let i = 0; i < tickersList.length; i++) {
+      const t = tickersList[i];
+      if (Number.isFinite(t.quoteVolume) && t.quoteVolume > 0) {
+        totalQuoteVol += t.quoteVolume;
+      }
+      if (t.priceChangePercent > 0) advancers++;
+      else if (t.priceChangePercent < 0) decliners++;
+    }
+
+    const totalDirectional = advancers + decliners;
+    const advPct = totalDirectional > 0 ? Math.round((advancers / totalDirectional) * 100) : null;
+    const decPct = advPct !== null ? 100 - advPct : null;
+
+    const btcQuoteVol = tickersMap.BTCUSDT?.quoteVolume;
+    const btcShare =
+      Number.isFinite(btcQuoteVol) && totalQuoteVol > 0
+        ? `${((btcQuoteVol / totalQuoteVol) * 100).toFixed(1)}%`
+        : 'Unavailable';
+
+    return {
+      hasData: true,
+      volText: formatCompactUsdVolume(totalQuoteVol),
+      breadthAdvPct: advPct,
+      breadthDecPct: decPct,
+      breadthText: advPct !== null ? `${advPct}% Adv / ${decPct}% Dec` : 'Unavailable',
+      btcVolShareText: btcShare,
+    };
+  }, [tickersList, tickersMap, connectionState]);
 
   const handleSelectByBase = (baseAsset) => {
     const found = availableCoins.find((c) => c.baseAsset === baseAsset);
@@ -459,8 +459,13 @@ function App() {
     setViewMode('calculator');
   };
 
-  const fgColor =
-    fearGreed.value >= 75 ? 'success.main' : fearGreed.value >= 55 ? '#ffab00' : '#ff3d00';
+  const statusColor = getStatusColor(connectionState);
+  const formattedUpdatedTime = lastUpdatedAt
+    ? new Date(lastUpdatedAt).toLocaleTimeString()
+    : 'Awaiting first tick';
+  const statusTooltip = `State: ${connectionState} | Provider: ${activeProvider} | Latency: ${
+    measuredLatencyMs !== null ? `${measuredLatencyMs}ms` : 'Measuring…'
+  } | Last Updated: ${formattedUpdatedTime}`;
 
   return (
     <ThemeProvider theme={theme}>
@@ -565,7 +570,7 @@ function App() {
             </Box>
           </Box>
 
-          {/* Desktop/Tablet Landscape Macro Stats (md+) */}
+          {/* Desktop/Tablet Landscape Real Exchange Macro Stats (md+) */}
           <Box
             sx={{
               display: { xs: 'none', md: 'flex' },
@@ -577,75 +582,109 @@ function App() {
           >
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
               <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 700, fontFamily: "'Space Grotesk', sans-serif" }}>
-                MCAP:
+                24H USDT VOL:
               </Typography>
-              <Typography variant="caption" sx={{ color: '#f8fafc', fontWeight: 700, fontFamily: "'Space Grotesk', sans-serif" }}>
-                {globalStats.mcap}
+              <Typography variant="caption" sx={{ color: '#f8fafc', fontWeight: 700, fontFamily: "'JetBrains Mono', 'Space Grotesk', monospace" }}>
+                {macroMetrics.volText}
               </Typography>
+            </Box>
+
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+              <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 700, fontFamily: "'Space Grotesk', sans-serif" }}>
+                BREADTH:
+              </Typography>
+              {macroMetrics.breadthAdvPct !== null ? (
+                <Typography variant="caption" sx={{ fontWeight: 700, fontFamily: "'Space Grotesk', sans-serif" }}>
+                  <Box component="span" sx={{ color: 'success.main' }}>
+                    {macroMetrics.breadthAdvPct}% Adv
+                  </Box>
+                  <Box component="span" sx={{ color: 'text.secondary', mx: 0.5 }}>
+                    /
+                  </Box>
+                  <Box component="span" sx={{ color: 'error.main' }}>
+                    {macroMetrics.breadthDecPct}% Dec
+                  </Box>
+                </Typography>
+              ) : (
+                <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 700, fontFamily: "'Space Grotesk', sans-serif" }}>
+                  {macroMetrics.breadthText}
+                </Typography>
+              )}
+            </Box>
+
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+              <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 700, fontFamily: "'Space Grotesk', sans-serif" }}>
+                BTC VOL SHARE:
+              </Typography>
+              <Typography variant="caption" sx={{ color: '#00e5ff', fontWeight: 700, fontFamily: "'JetBrains Mono', 'Space Grotesk', monospace" }}>
+                {macroMetrics.btcVolShareText}
+              </Typography>
+            </Box>
+          </Box>
+
+          {/* Live Provider Status Pill with Tooltip */}
+          <Tooltip title={statusTooltip} arrow placement="bottom-end">
+            <Box
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 0.85,
+                flexShrink: 0,
+                px: { xs: 1, sm: 1.25 },
+                py: 0.4,
+                borderRadius: '99px',
+                bgcolor: 'rgba(255, 255, 255, 0.03)',
+                border: `1px solid ${statusColor}33`,
+                cursor: 'default',
+              }}
+            >
+              <Box
+                sx={{
+                  width: 7,
+                  height: 7,
+                  borderRadius: '50%',
+                  bgcolor: statusColor,
+                  boxShadow: `0 0 8px ${statusColor}`,
+                  flexShrink: 0,
+                }}
+              />
               <Typography
                 variant="caption"
                 sx={{
-                  color: globalStats.change >= 0 ? 'success.main' : 'error.main',
+                  color: '#f8fafc',
                   fontWeight: 700,
-                  fontSize: '0.7rem',
                   fontFamily: "'Space Grotesk', sans-serif",
+                  letterSpacing: '0.4px',
+                  fontSize: { xs: '0.68rem', sm: '0.72rem' },
+                  whiteSpace: 'nowrap',
                 }}
               >
-                {globalStats.change >= 0 ? '+' : ''}
-                {globalStats.change.toFixed(1)}%
+                <Box component="span" sx={{ color: statusColor }}>
+                  {connectionState}
+                </Box>
+                <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' }, color: 'text.secondary' }}>
+                  {' • '}
+                  {activeProvider}
+                </Box>
+                {measuredLatencyMs !== null && (
+                  <Box
+                    component="span"
+                    sx={{
+                      color: 'text.secondary',
+                      fontFamily: "'JetBrains Mono', monospace",
+                      ml: 0.6,
+                      fontSize: '0.68rem',
+                    }}
+                  >
+                    {measuredLatencyMs}ms
+                  </Box>
+                )}
               </Typography>
             </Box>
-
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
-              <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 700, fontFamily: "'Space Grotesk', sans-serif" }}>
-                FEAR & GREED:
-              </Typography>
-              <Typography variant="caption" sx={{ color: fgColor, fontWeight: 700, fontFamily: "'Space Grotesk', sans-serif" }}>
-                {fearGreed.value} ({fearGreed.classification})
-              </Typography>
-            </Box>
-
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
-              <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 700, fontFamily: "'Space Grotesk', sans-serif" }}>
-                GAS:
-              </Typography>
-              <Typography variant="caption" sx={{ color: '#00e5ff', fontWeight: 700, fontFamily: "'Space Grotesk', sans-serif" }}>
-                {gasFees.value} Gwei
-              </Typography>
-            </Box>
-          </Box>
-
-          {/* Feed Status Pill + Quick Mobile Nav Pills */}
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0 }}>
-            <Box
-              sx={{
-                width: 7,
-                height: 7,
-                borderRadius: '50%',
-                bgcolor: '#00e676',
-                boxShadow: '0 0 8px #00e676',
-              }}
-            />
-            <Typography
-              variant="caption"
-              sx={{
-                color: 'text.secondary',
-                fontWeight: 600,
-                fontFamily: "'Space Grotesk', sans-serif",
-                letterSpacing: '0.4px',
-                fontSize: { xs: '0.7rem', sm: '0.75rem' },
-                whiteSpace: 'nowrap',
-              }}
-            >
-              <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
-                EcliFeed{' '}
-              </Box>
-              Live
-            </Typography>
-          </Box>
+          </Tooltip>
         </Toolbar>
 
-        {/* Compact Mobile/Tablet Portrait Macro Strip (< md) */}
+        {/* Compact Mobile/Tablet Portrait Real Exchange Macro Strip (< md) */}
         <Box
           sx={{
             display: { xs: 'flex', md: 'none' },
@@ -662,20 +701,22 @@ function App() {
           }}
         >
           <Typography variant="caption" sx={{ fontSize: '0.68rem', fontFamily: "'Space Grotesk', sans-serif", color: 'text.secondary' }}>
-            MCAP: <strong style={{ color: '#f8fafc' }}>{globalStats.mcap}</strong>{' '}
-            <span style={{ color: globalStats.change >= 0 ? '#00e676' : '#ff3d00', fontWeight: 700 }}>
-              {globalStats.change >= 0 ? '+' : ''}
-              {globalStats.change.toFixed(1)}%
-            </span>
+            24H VOL: <strong style={{ color: '#f8fafc' }}>{macroMetrics.volText}</strong>
           </Typography>
           <Typography variant="caption" sx={{ fontSize: '0.68rem', fontFamily: "'Space Grotesk', sans-serif", color: 'text.secondary' }}>
-            F&amp;G:{' '}
-            <strong style={{ color: fearGreed.value >= 75 ? '#00e676' : fearGreed.value >= 55 ? '#ffab00' : '#ff3d00' }}>
-              {fearGreed.value} ({fearGreed.classification})
-            </strong>
+            BREADTH:{' '}
+            {macroMetrics.breadthAdvPct !== null ? (
+              <strong>
+                <span style={{ color: '#00e676' }}>{macroMetrics.breadthAdvPct}%↑</span>
+                {' / '}
+                <span style={{ color: '#ff3d00' }}>{macroMetrics.breadthDecPct}%↓</span>
+              </strong>
+            ) : (
+              <strong style={{ color: '#94a3b8' }}>{macroMetrics.breadthText}</strong>
+            )}
           </Typography>
           <Typography variant="caption" sx={{ fontSize: '0.68rem', fontFamily: "'Space Grotesk', sans-serif", color: 'text.secondary' }}>
-            GAS: <strong style={{ color: '#00e5ff' }}>{gasFees.value} Gwei</strong>
+            BTC VOL: <strong style={{ color: '#00e5ff' }}>{macroMetrics.btcVolShareText}</strong>
           </Typography>
         </Box>
       </AppBar>

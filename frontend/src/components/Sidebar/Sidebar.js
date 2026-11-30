@@ -18,7 +18,15 @@ import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import WatchlistPanel from './WatchlistPanel/WatchlistPanel';
 import MarketSummary from './MarketSummary/MarketSummary';
+import { useMarketStream } from '../../context/MarketStreamContext';
 import './Sidebar.css';
+
+function getDotColor(connectionState) {
+  if (connectionState === 'LIVE') return '#00e676';
+  if (connectionState === 'REST_FALLBACK' || connectionState === 'BACKUP_EXCHANGE') return '#00e5ff';
+  if (connectionState === 'CONNECTING' || connectionState === 'RECONNECTING') return '#ffab00';
+  return '#ff3d00';
+}
 
 function Sidebar({
   viewMode,
@@ -31,6 +39,8 @@ function Sidebar({
   mobileMenuOpen,
   onMobileMenuClose,
 }) {
+  const { connectionState, activeProvider, measuredLatencyMs, lastUpdatedAt } = useMarketStream();
+
   const [isMobileView, setIsMobileView] = useState(
     typeof window !== 'undefined' ? window.innerWidth < 900 : false
   );
@@ -38,7 +48,6 @@ function Sidebar({
     typeof window !== 'undefined' ? window.innerWidth >= 900 && window.innerWidth < 1280 : false
   );
   const [userToggled, setUserToggled] = useState(false);
-  const [latency, setLatency] = useState(12);
 
   useEffect(() => {
     const handleResize = () => {
@@ -52,23 +61,6 @@ function Sidebar({
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, [userToggled]);
-
-  useEffect(() => {
-    const checkLatency = async () => {
-      const start = performance.now();
-      try {
-        await fetch('https://api.binance.com/api/v3/ping');
-        const duration = Math.round(performance.now() - start);
-        setLatency(duration);
-      } catch (err) {
-        console.warn('Ping failed, using fallback latency:', err);
-      }
-    };
-
-    checkLatency();
-    const interval = setInterval(checkLatency, 10000);
-    return () => clearInterval(interval);
-  }, []);
 
   const handleDesktopToggle = () => {
     if (!isMobileView) {
@@ -84,6 +76,12 @@ function Sidebar({
   ];
 
   const showExpandedContent = isMobileView || !isCollapsed;
+  const dotColor = getDotColor(connectionState);
+  const latencySuffix = measuredLatencyMs !== null ? ` (${measuredLatencyMs}ms)` : '';
+  const statusSummary = `${connectionState} • ${activeProvider}${latencySuffix}`;
+  const fullTooltip = `${statusSummary}${
+    lastUpdatedAt ? ` • Updated ${new Date(lastUpdatedAt).toLocaleTimeString()}` : ''
+  }`;
 
   return (
     <Box
@@ -249,21 +247,40 @@ function Sidebar({
 
       {/* Footer Network Status */}
       {showExpandedContent ? (
-        <Box className="sidebar-footer" sx={{ mx: 2, mt: 'auto', flexShrink: 0 }}>
-          <Typography variant="caption" className="footer-label">
-            NETWORK STATUS
-          </Typography>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 0.4 }}>
-            <Box className="pulse-dot" />
-            <Typography variant="caption" className="footer-status">
-              CONNECTED ({latency}ms)
+        <Tooltip title={fullTooltip} placement="top" arrow>
+          <Box className="sidebar-footer" sx={{ mx: 2, mt: 'auto', flexShrink: 0 }}>
+            <Typography variant="caption" className="footer-label">
+              NETWORK STATUS
             </Typography>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 0.4, minWidth: 0 }}>
+              <Box
+                className="pulse-dot"
+                sx={{
+                  backgroundColor: `${dotColor} !important`,
+                  boxShadow: `0 0 8px ${dotColor} !important`,
+                  flexShrink: 0,
+                }}
+              />
+              <Typography
+                variant="caption"
+                className="footer-status"
+                sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+              >
+                {statusSummary}
+              </Typography>
+            </Box>
           </Box>
-        </Box>
+        </Tooltip>
       ) : (
-        <Tooltip title={`Connected (${latency}ms)`} placement="right" arrow>
+        <Tooltip title={fullTooltip} placement="right" arrow>
           <Box sx={{ mt: 'auto', mb: 0.5, display: 'flex', justifyContent: 'center', flexShrink: 0 }}>
-            <Box className="pulse-dot" />
+            <Box
+              className="pulse-dot"
+              sx={{
+                backgroundColor: `${dotColor} !important`,
+                boxShadow: `0 0 8px ${dotColor} !important`,
+              }}
+            />
           </Box>
         </Tooltip>
       )}

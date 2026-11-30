@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Box,
   Typography,
@@ -6,7 +6,6 @@ import {
   CardContent,
   Divider,
   Button,
-  CircularProgress,
 } from '@mui/material';
 
 import {
@@ -18,92 +17,153 @@ import {
   fmtPrice,
 } from './constants';
 
-const PredictionsTab = ({ coin, coinName, timeframe }) => {
-  const [generating, setGenerating] = useState(false);
+const BARS_PER_DAY = {
+  '1m': 1440,
+  '5m': 288,
+  '15m': 96,
+  '1h': 24,
+  '4h': 6,
+  '1d': 1,
+};
+
+function clampPct(val, min = -65, max = 95) {
+  return Math.min(Math.max(val, min), max);
+}
+
+const PredictionsTab = ({ coin, coinName, timeframe, candles = [], analysis }) => {
   const [modalOpen, setModalOpen] = useState(false);
   const [scenario, setScenario] = useState('bullish');
   const [leverage, setLeverage] = useState(10);
   const [customEntry, setCustomEntry] = useState('');
   const [tradeType, setTradeType] = useState('LONG');
-  const [activeStage, setActiveStage] = useState(0);
   const [hoveredIndex, setHoveredIndex] = useState(null);
 
-  const SIMULATION_STAGES = [
-    'Initializing Monte Carlo engine...',
-    'Simulating 10,000 price paths...',
-    'Calculating target probability matrices...',
-    'Validating risk/reward parameters...',
-    'Generating final quant report...',
-  ];
+  const livePrice = coin?.price || analysis?.price || 0;
 
   useEffect(() => {
-    if (coin) {
-      setCustomEntry(coin.price.toFixed(coin.price < 1 ? 6 : 2));
-      setTradeType(coin.priceChangePercent >= 0 ? 'LONG' : 'SHORT');
-      setScenario(coin.priceChangePercent >= 0 ? 'bullish' : 'bearish');
+    if (livePrice > 0) {
+      setCustomEntry(livePrice.toFixed(livePrice < 1 ? 6 : 2));
+      const slope = analysis?.regSlopePct ?? 0;
+      const bullDefault = slope >= 0;
+      setTradeType(bullDefault ? 'LONG' : 'SHORT');
+      setScenario(bullDefault ? 'bullish' : 'bearish');
     }
-  }, [coin]);
+  }, [coin?.symbol, timeframe]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const handleGenerate = () => {
-    setGenerating(true);
-    setActiveStage(0);
+  // Real Statistical ATR Volatility Envelope & Regression Drift Model
+  const model = useMemo(() => {
+    if (!analysis || analysis.atrPct === null || analysis.atrPct === undefined || livePrice <= 0) {
+      return null;
+    }
 
-    let stage = 0;
-    const interval = setInterval(() => {
-      stage++;
-      if (stage < SIMULATION_STAGES.length) {
-        setActiveStage(stage);
+    const atrPct = analysis.atrPct;
+    const regSlopePct = analysis.regSlopePct ?? 0;
+    const rsiVal = analysis.rsi14;
+    const adxVal = analysis.adx14?.adx ?? null;
+    const cmfVal = analysis.cmf20 ?? null;
+
+    const bpd = BARS_PER_DAY[timeframe] || 24;
+    // Square-root-of-time diffusion envelope from realized Wilder ATR%
+    // Capped effective bar step for ultra-short 1m/5m bars to prevent unrealistic multi-week extrapolation
+    const effBpd = Math.min(bpd, 48);
+    const envDay = Math.min(atrPct * Math.sqrt(effBpd), 18);
+    const envWeek = Math.min(envDay * Math.sqrt(7), 38);
+    const envMonth = Math.min(envDay * Math.sqrt(30), 65);
+
+    // Damped linear regression drift + CMF volumetric tilt
+    const cmfTilt = cmfVal !== null ? cmfVal * 1.2 : 0;
+    const baseDayDrift = clampPct(regSlopePct * Math.min(effBpd, 12) * 0.45 + cmfTilt * 0.25, -12, 12);
+    const baseWeekDrift = clampPct(baseDayDrift * 2.1, -24, 24);
+    const baseMonthDrift = clampPct(baseDayDrift * 3.6, -42, 42);
+
+    const buildScenario = (mode) => {
+      let dPct;
+      let wPct;
+      let mPct;
+
+      if (mode === 'bullish') {
+        dPct = clampPct(envDay + Math.max(0, baseDayDrift));
+        wPct = clampPct(envWeek + Math.max(0, baseWeekDrift));
+        mPct = clampPct(envMonth + Math.max(0, baseMonthDrift));
+      } else if (mode === 'bearish') {
+        dPct = clampPct(-envDay + Math.min(0, baseDayDrift));
+        wPct = clampPct(-envWeek + Math.min(0, baseWeekDrift));
+        mPct = clampPct(-envMonth + Math.min(0, baseMonthDrift));
       } else {
-        clearInterval(interval);
-        setGenerating(false);
-        setModalOpen(true);
+        dPct = baseDayDrift;
+        wPct = baseWeekDrift;
+        mPct = baseMonthDrift;
       }
-    }, 400);
-  };
 
-  const getTargetsForScenario = (scen) => {
-    let sentimentVal = 1;
-    const scenBase = Math.abs(coin.priceChangePercent) / 10;
-    if (scen === 'bearish') {
-      sentimentVal = -1;
-    } else if (scen === 'neutral') {
-      sentimentVal = 0.05 + Math.sin(coin.price) * 0.05;
-    }
+      return {
+        pct: mPct,
+        day: { pct: dPct, price: Math.max(livePrice * 0.05, livePrice * (1 + dPct / 100)) },
+        week: { pct: wPct, price: Math.max(livePrice * 0.05, livePrice * (1 + wPct / 100)) },
+        month: { pct: mPct, price: Math.max(livePrice * 0.05, livePrice * (1 + mPct / 100)) },
+      };
+    };
 
-    const dPct = (0.3 + scenBase + Math.sin(coin.price * 2) * 0.15) * sentimentVal;
-    const wPct = (1.5 + scenBase * 3 + Math.sin(coin.price * 5) * 0.5) * sentimentVal;
-    const mPct = (4.5 + scenBase * 6.5 + Math.sin(coin.price * 10) * 1.5) * sentimentVal;
+    // Real historical closes from loaded candles
+    const n = candles.length;
+    const step = Math.max(1, Math.min(Math.round(bpd), Math.floor((n - 1) / 3) || 1));
+    const past3 = n > step * 3 ? candles[n - 1 - step * 3].close : candles[0]?.close || livePrice;
+    const past2 = n > step * 2 ? candles[n - 1 - step * 2].close : candles[0]?.close || livePrice;
+    const past1 = n > step ? candles[n - 1 - step].close : candles[0]?.close || livePrice;
+
+    // Regime stability score (derived from ADX trend clarity & ATR dispersion — strictly statistical)
+    const adxContribution = adxVal !== null ? Math.min(adxVal, 50) * 0.4 : 10;
+    const dispersionPenalty = Math.min(atrPct * 4.5, 35);
+    const stabilityScore = Math.min(Math.max(72 + adxContribution - dispersionPenalty, 35), 92);
 
     return {
-      pct: mPct,
-      day: { pct: dPct, price: coin.price * (1 + dPct / 100) },
-      week: { pct: wPct, price: coin.price * (1 + wPct / 100) },
-      month: { pct: mPct, price: coin.price * (1 + mPct / 100) },
+      bullish: buildScenario('bullish'),
+      neutral: buildScenario('neutral'),
+      bearish: buildScenario('bearish'),
+      past3,
+      past2,
+      past1,
+      atr14: analysis.atr14,
+      atrPct,
+      regSlopePct,
+      rsiVal,
+      adxVal,
+      cmfVal,
+      stabilityScore,
     };
-  };
+  }, [analysis, candles, livePrice, timeframe]);
 
-  const bullishTargets = getTargetsForScenario('bullish');
-  const bearishTargets = getTargetsForScenario('bearish');
-  const neutralTargets = getTargetsForScenario('neutral');
+  if (!model) {
+    return (
+      <Card sx={{ ...glassCard, p: 3, textAlign: 'center' }}>
+        <Typography sx={{ color: 'rgba(255,255,255,0.5)', fontFamily: "'Space Grotesk',sans-serif", fontSize: '0.85rem' }}>
+          {!analysis
+            ? 'Loading OHLCV statistical volatility model…'
+            : 'Insufficient candle history to compute ATR(14) volatility envelopes.'}
+        </Typography>
+      </Card>
+    );
+  }
+
+  const bullishTargets = model.bullish;
+  const bearishTargets = model.bearish;
+  const neutralTargets = model.neutral;
 
   const activeTargets =
-    scenario === 'bullish' ? bullishTargets : scenario === 'bearish' ? bearishTargets : neutralTargets;
+    scenario === 'bullish'
+      ? bullishTargets
+      : scenario === 'bearish'
+      ? bearishTargets
+      : neutralTargets;
   const day = activeTargets.day;
   const week = activeTargets.week;
   const month = activeTargets.month;
 
-  const confidence = Math.min(Math.max(90 - (coin.volatility / 100) * 120, 45), 92);
-
-  const pChange = coin.priceChangePercent || 1;
-  const past3 = coin.price * (1 - (pChange / 100) * 1.5);
-  const past2 = coin.price * (1 - (pChange / 100) * 1.0);
-  const past1 = coin.price * (1 - (pChange / 100) * 0.5);
-
-  const entry = parseFloat(customEntry) || coin.price;
+  const entry = parseFloat(customEntry) > 0 ? parseFloat(customEntry) : livePrice;
+  const atrStopDistance = model.atr14 ? model.atr14 * 2 : entry * 0.025;
   const slPrice =
     tradeType === 'LONG'
-      ? entry * (1 - 0.035 * Math.max(coin.volatility / 5, 0.4))
-      : entry * (1 + 0.035 * Math.max(coin.volatility / 5, 0.4));
+      ? Math.max(entry * 0.05, entry - atrStopDistance)
+      : entry + atrStopDistance;
 
   const risk = Math.abs(entry - slPrice);
   const reward = Math.abs(month.price - entry);
@@ -114,46 +174,45 @@ const PredictionsTab = ({ coin, coinName, timeframe }) => {
   const roiWeek = ((week.price - entry) / entry) * 100 * leverage * roiMultiplier;
   const roiMonth = ((month.price - entry) / entry) * 100 * leverage * roiMultiplier;
 
-  const liqPrice = tradeType === 'LONG' ? entry * (1 - 1 / leverage) : entry * (1 + 1 / leverage);
-  const liqWarning = tradeType === 'LONG' ? liqPrice >= slPrice : liqPrice <= slPrice;
+  const liqPrice =
+    leverage > 1
+      ? tradeType === 'LONG'
+        ? entry * (1 - 1 / leverage + 0.004)
+        : entry * (1 + 1 / leverage - 0.004)
+      : null;
+  const liqWarning =
+    liqPrice !== null && (tradeType === 'LONG' ? liqPrice >= slPrice : liqPrice <= slPrice);
 
-  const rsiVal = Math.min(Math.max(50 + coin.priceChangePercent * 2.5, 5), 95);
-  const cmfVal = Math.min(
-    Math.max(coin.priceChangePercent / 18 + ((coin.volume % 6) - 3) * 0.02, -0.95),
-    0.95
-  );
-  const adxVal = Math.min(Math.max(20 + Math.abs(coin.priceChangePercent) * 4.5, 10), 95);
-  const trendStrength = adxVal > 25 ? 'Strong Trend' : 'Consolidating';
-
-  const activeColor = scenario === 'bullish' ? NEON_GREEN : scenario === 'bearish' ? NEON_RED : NEON_CYAN;
+  const activeColor =
+    scenario === 'bullish' ? NEON_GREEN : scenario === 'bearish' ? NEON_RED : NEON_CYAN;
 
   const getPriceForStep = (idx, scen) => {
-    if (idx === 0) return past3;
-    if (idx === 1) return past2;
-    if (idx === 2) return past1;
-    if (idx === 3) return coin.price;
+    if (idx === 0) return model.past3;
+    if (idx === 1) return model.past2;
+    if (idx === 2) return model.past1;
+    if (idx === 3) return livePrice;
 
     const targets =
       scen === 'bullish' ? bullishTargets : scen === 'bearish' ? bearishTargets : neutralTargets;
     if (idx === 4) return targets.day.price;
     if (idx === 5) return targets.week.price;
     if (idx === 6) return targets.month.price;
-    return coin.price;
+    return livePrice;
   };
 
   const hoveredPct =
     hoveredIndex !== null
-      ? ((getPriceForStep(hoveredIndex, scenario) - coin.price) / coin.price) * 100
+      ? ((getPriceForStep(hoveredIndex, scenario) - livePrice) / livePrice) * 100
       : 0;
 
   const projChart = () => {
     const W = 720;
     const H = 185;
     const prices = [
-      past3,
-      past2,
-      past1,
-      coin.price,
+      model.past3,
+      model.past2,
+      model.past1,
+      livePrice,
       bullishTargets.day.price,
       bullishTargets.week.price,
       bullishTargets.month.price,
@@ -171,17 +230,32 @@ const PredictionsTab = ({ coin, coinName, timeframe }) => {
     const gX = (i) => 44 + i * 105.3;
     const gY = (p) => H - 35 - ((p - mn) / rng) * (H - 60);
 
-    const histPts = `${gX(0)},${gY(past3)} ${gX(1)},${gY(past2)} ${gX(2)},${gY(past1)} ${gX(3)},${gY(coin.price)}`;
+    const histPts = `${gX(0)},${gY(model.past3)} ${gX(1)},${gY(model.past2)} ${gX(2)},${gY(
+      model.past1
+    )} ${gX(3)},${gY(livePrice)}`;
     const getScenPts = (targ) =>
-      `${gX(3)},${gY(coin.price)} ${gX(4)},${gY(targ.day.price)} ${gX(5)},${gY(targ.week.price)} ${gX(6)},${gY(targ.month.price)}`;
+      `${gX(3)},${gY(livePrice)} ${gX(4)},${gY(targ.day.price)} ${gX(5)},${gY(
+        targ.week.price
+      )} ${gX(6)},${gY(targ.month.price)}`;
 
     const bullPts = getScenPts(bullishTargets);
     const bearPts = getScenPts(bearishTargets);
     const neuPts = getScenPts(neutralTargets);
 
+    const stepLabels = ['T-3', 'T-2', 'T-1', 'Now', '+24h Band', '+7d Band', '+30d Band'];
+
     return (
       <Box sx={{ ...glassCard, p: { xs: 1.75, sm: 2.5 }, position: 'relative' }}>
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1, mb: 1.5 }}>
+        <Box
+          sx={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 1,
+            mb: 1.5,
+          }}
+        >
           <Typography
             sx={{
               fontSize: '0.7rem',
@@ -192,12 +266,18 @@ const PredictionsTab = ({ coin, coinName, timeframe }) => {
               letterSpacing: '0.7px',
             }}
           >
-            AI Historical Trend + 30-Day Multi-Scenario Projections
+            Realized Closes + ATR(14) Volatility Diffusion Envelopes
           </Typography>
           {hoveredIndex !== null && (
-            <Typography sx={{ fontSize: '0.72rem', fontFamily: "'JetBrains Mono', monospace", color: activeColor, fontWeight: 700 }}>
-              {['T-3d', 'T-2d', 'T-1d', 'Now', '24h Target', '7d Target', '30d Target'][hoveredIndex]}:{' '}
-              {fmtPrice(getPriceForStep(hoveredIndex, scenario))} (
+            <Typography
+              sx={{
+                fontSize: '0.72rem',
+                fontFamily: "'JetBrains Mono', monospace",
+                color: activeColor,
+                fontWeight: 700,
+              }}
+            >
+              {stepLabels[hoveredIndex]}: {fmtPrice(getPriceForStep(hoveredIndex, scenario))} (
               {hoveredPct >= 0 ? '+' : ''}
               {hoveredPct.toFixed(2)}%)
             </Typography>
@@ -207,7 +287,13 @@ const PredictionsTab = ({ coin, coinName, timeframe }) => {
         <Box sx={{ width: '100%', overflowX: 'auto', WebkitOverflowScrolling: 'touch', pb: 0.5 }}>
           <svg
             viewBox={`0 0 ${W} ${H}`}
-            style={{ display: 'block', width: '100%', minWidth: '500px', height: `${H}px`, overflow: 'visible' }}
+            style={{
+              display: 'block',
+              width: '100%',
+              minWidth: '500px',
+              height: `${H}px`,
+              overflow: 'visible',
+            }}
           >
             <defs>
               <linearGradient id="activeGrad" x1="0%" y1="0%" x2="0%" y2="100%">
@@ -237,12 +323,22 @@ const PredictionsTab = ({ coin, coinName, timeframe }) => {
               strokeWidth="1"
               strokeDasharray="4 4"
             />
-            <text x={gX(3)} y="12" textAnchor="middle" fill="rgba(255,255,255,0.45)" fontSize="7" fontFamily="'Space Grotesk',sans-serif" fontWeight="800">
+            <text
+              x={gX(3)}
+              y="12"
+              textAnchor="middle"
+              fill="rgba(255,255,255,0.45)"
+              fontSize="7"
+              fontFamily="'Space Grotesk',sans-serif"
+              fontWeight="800"
+            >
               NOW
             </text>
 
             <polygon
-              points={`${gX(3)},${gY(coin.price)} ${gX(4)},${gY(day.price)} ${gX(5)},${gY(week.price)} ${gX(6)},${gY(month.price)} ${gX(6)},${H - 35} ${gX(3)},${H - 35}`}
+              points={`${gX(3)},${gY(livePrice)} ${gX(4)},${gY(day.price)} ${gX(5)},${gY(
+                week.price
+              )} ${gX(6)},${gY(month.price)} ${gX(6)},${H - 35} ${gX(3)},${H - 35}`}
               fill="url(#activeGrad)"
             />
 
@@ -285,7 +381,7 @@ const PredictionsTab = ({ coin, coinName, timeframe }) => {
               style={{ opacity: scenario === 'neutral' ? 1 : 0.4 }}
             />
 
-            {[past3, past2, past1].map((p, i) => (
+            {[model.past3, model.past2, model.past1].map((p, i) => (
               <circle
                 key={i}
                 cx={gX(i)}
@@ -295,7 +391,7 @@ const PredictionsTab = ({ coin, coinName, timeframe }) => {
               />
             ))}
 
-            {[coin.price, day.price, week.price, month.price].map((p, idx) => {
+            {[livePrice, day.price, week.price, month.price].map((p, idx) => {
               const stepIdx = idx + 3;
               return (
                 <circle
@@ -308,14 +404,29 @@ const PredictionsTab = ({ coin, coinName, timeframe }) => {
               );
             })}
 
-            <text x={gX(0)} y={gY(past3) - 8} textAnchor="middle" fill="rgba(255,255,255,0.4)" fontSize="7.5" fontFamily="monospace">
-              {fmtPrice(past3)}
+            <text
+              x={gX(0)}
+              y={gY(model.past3) - 8}
+              textAnchor="middle"
+              fill="rgba(255,255,255,0.4)"
+              fontSize="7.5"
+              fontFamily="monospace"
+            >
+              {fmtPrice(model.past3)}
             </text>
-            <text x={gX(6)} y={gY(month.price) - 8} textAnchor="middle" fill={activeColor} fontSize="7.5" fontFamily="monospace" fontWeight="700">
+            <text
+              x={gX(6)}
+              y={gY(month.price) - 8}
+              textAnchor="middle"
+              fill={activeColor}
+              fontSize="7.5"
+              fontFamily="monospace"
+              fontWeight="700"
+            >
               {fmtPrice(month.price)}
             </text>
 
-            {['T-3d', 'T-2d', 'T-1d', 'Now', '24h Target', '7d Target', '30d Target'].map((l, i) => (
+            {stepLabels.map((l, i) => (
               <text
                 key={i}
                 x={gX(i)}
@@ -353,8 +464,53 @@ const PredictionsTab = ({ coin, coinName, timeframe }) => {
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+      {/* Explicit Statistical Volatility Scenario Simulator Disclaimer Banner */}
+      <Box
+        sx={{
+          px: 2,
+          py: 1,
+          borderRadius: '10px',
+          bgcolor: 'rgba(245, 158, 11, 0.08)',
+          border: '1px solid rgba(245, 158, 11, 0.28)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: 1,
+        }}
+      >
+        <Typography
+          sx={{
+            fontSize: '0.74rem',
+            fontWeight: 800,
+            color: AMBER,
+            fontFamily: "'Space Grotesk', sans-serif",
+            letterSpacing: '0.4px',
+          }}
+        >
+          Statistical Volatility Scenario Simulator (Not Financial Advice)
+        </Typography>
+        <Typography
+          sx={{
+            fontSize: '0.68rem',
+            color: 'rgba(255,255,255,0.55)',
+            fontFamily: "'Space Grotesk', sans-serif",
+          }}
+        >
+          Modeled from realized Wilder ATR(14) ({model.atrPct.toFixed(2)}%) + 30-bar OLS regression drift
+        </Typography>
+      </Box>
+
       {/* Scenario Picker Row */}
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1.5 }}>
+      <Box
+        sx={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 1.5,
+        }}
+      >
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.6 }}>
           <Typography
             sx={{
@@ -366,7 +522,7 @@ const PredictionsTab = ({ coin, coinName, timeframe }) => {
               letterSpacing: '0.7px',
             }}
           >
-            Choose Forecast Model Scenario
+            Select Volatility Envelope Scenario
           </Typography>
           <Box className="scenario-toggle-container">
             <button
@@ -374,21 +530,21 @@ const PredictionsTab = ({ coin, coinName, timeframe }) => {
               className={`scenario-btn ${scenario === 'bullish' ? 'active-bullish' : ''}`}
               onClick={() => setScenario('bullish')}
             >
-              Bullish
+              Upper (+ATR Envelope)
             </button>
             <button
               type="button"
               className={`scenario-btn ${scenario === 'neutral' ? 'active-neutral' : ''}`}
               onClick={() => setScenario('neutral')}
             >
-              Base Case
+              Base (Regression Drift)
             </button>
             <button
               type="button"
               className={`scenario-btn ${scenario === 'bearish' ? 'active-bearish' : ''}`}
               onClick={() => setScenario('bearish')}
             >
-              Bearish
+              Lower (-ATR Envelope)
             </button>
           </Box>
         </Box>
@@ -403,15 +559,30 @@ const PredictionsTab = ({ coin, coinName, timeframe }) => {
             textAlign: { xs: 'left', sm: 'right' },
           }}
         >
-          <Typography sx={{ fontSize: '0.62rem', color: 'rgba(255,255,255,0.4)', display: 'block', mb: 0.2, fontWeight: 700 }}>
-            AI RECOMMENDATION
+          <Typography
+            sx={{
+              fontSize: '0.62rem',
+              color: 'rgba(255,255,255,0.4)',
+              display: 'block',
+              mb: 0.2,
+              fontWeight: 700,
+            }}
+          >
+            ENVELOPE REGIME
           </Typography>
-          <Typography sx={{ fontWeight: 900, color: activeColor, fontSize: '0.88rem', fontFamily: "'Space Grotesk',sans-serif" }}>
+          <Typography
+            sx={{
+              fontWeight: 900,
+              color: activeColor,
+              fontSize: '0.86rem',
+              fontFamily: "'Space Grotesk',sans-serif",
+            }}
+          >
             {scenario === 'bullish'
-              ? 'STRONGLY ACCUMULATE'
+              ? 'UPPER VOLATILITY BAND'
               : scenario === 'bearish'
-              ? 'STRONGLY DISTRIBUTE'
-              : 'HOLD / RANGING'}
+              ? 'LOWER VOLATILITY BAND'
+              : 'MEAN REGRESSION DRIFT'}
           </Typography>
         </Box>
       </Box>
@@ -420,25 +591,47 @@ const PredictionsTab = ({ coin, coinName, timeframe }) => {
       {projChart()}
 
       {/* Main Target Stats + Trade Simulator */}
-      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 310px), 1fr))', gap: 2 }}>
-        {/* Left Card: Targets Matrix */}
+      <Box
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 310px), 1fr))',
+          gap: 2,
+        }}
+      >
+        {/* Left Card: Envelope Matrix */}
         <Card sx={{ ...glassCard, p: 0 }}>
           <CardContent sx={{ p: { xs: 1.75, sm: 2.5 } }}>
             <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1.75 }}>
-              <Typography sx={{ fontWeight: 700, fontFamily: "'Space Grotesk',sans-serif", color: '#f8fafc', textTransform: 'uppercase', letterSpacing: '0.8px', fontSize: '0.84rem' }}>
-                Forecast Target Matrix
+              <Typography
+                sx={{
+                  fontWeight: 700,
+                  fontFamily: "'Space Grotesk',sans-serif",
+                  color: '#f8fafc',
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.8px',
+                  fontSize: '0.84rem',
+                }}
+              >
+                ATR Envelope Matrix
               </Typography>
-              <Typography sx={{ fontSize: '0.72rem', color: NEON_CYAN, fontWeight: 700, fontFamily: "'JetBrains Mono', monospace" }}>
-                Conf: {confidence.toFixed(0)}%
+              <Typography
+                sx={{
+                  fontSize: '0.72rem',
+                  color: NEON_CYAN,
+                  fontWeight: 700,
+                  fontFamily: "'JetBrains Mono', monospace",
+                }}
+              >
+                Stability: {model.stabilityScore.toFixed(0)}%
               </Typography>
             </Box>
             <Divider sx={{ bgcolor: 'rgba(255,255,255,0.06)', mb: 2 }} />
 
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
               {[
-                { label: '24h Target (T+1)', data: day, color: day.pct >= 0 ? NEON_GREEN : NEON_RED },
-                { label: '7d Target (T+2)', data: week, color: week.pct >= 0 ? NEON_GREEN : NEON_RED },
-                { label: '30d Target (T+3)', data: month, color: month.pct >= 0 ? NEON_GREEN : NEON_RED },
+                { label: '+24h Volatility Band', data: day, color: day.pct >= 0 ? NEON_GREEN : NEON_RED },
+                { label: '+7d Volatility Band', data: week, color: week.pct >= 0 ? NEON_GREEN : NEON_RED },
+                { label: '+30d Volatility Band', data: month, color: month.pct >= 0 ? NEON_GREEN : NEON_RED },
               ].map((row, idx) => (
                 <Box
                   key={idx}
@@ -458,11 +651,18 @@ const PredictionsTab = ({ coin, coinName, timeframe }) => {
                       {row.label}
                     </Typography>
                     <Typography sx={{ fontSize: '0.62rem', color: 'rgba(255,255,255,0.35)' }}>
-                      Projected shift vs live price
+                      √T ATR(14) diffusion vs live price
                     </Typography>
                   </Box>
                   <Box sx={{ textAlign: 'right', flexShrink: 0 }}>
-                    <Typography sx={{ fontSize: '0.84rem', color: '#f8fafc', fontWeight: 700, fontFamily: "'JetBrains Mono', monospace" }}>
+                    <Typography
+                      sx={{
+                        fontSize: '0.84rem',
+                        color: '#f8fafc',
+                        fontWeight: 700,
+                        fontFamily: "'JetBrains Mono', monospace",
+                      }}
+                    >
                       {fmtPrice(row.data.price)}
                     </Typography>
                     <Typography sx={{ fontSize: '0.74rem', color: row.color, fontWeight: 700 }}>
@@ -474,28 +674,62 @@ const PredictionsTab = ({ coin, coinName, timeframe }) => {
               ))}
             </Box>
 
-            <Box sx={{ mt: 2, p: 1.25, bgcolor: 'rgba(0,0,0,0.22)', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.04)' }}>
+            <Box
+              sx={{
+                mt: 2,
+                p: 1.25,
+                bgcolor: 'rgba(0,0,0,0.22)',
+                borderRadius: '8px',
+                border: '1px solid rgba(255,255,255,0.04)',
+              }}
+            >
               <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.75 }}>
                 <Typography sx={{ fontSize: '0.65rem', color: 'rgba(255,255,255,0.45)', fontWeight: 600 }}>
-                  Confidence Rating:
+                  Regime Stability Index (ADX / ATR):
                 </Typography>
                 <Typography sx={{ fontSize: '0.72rem', fontWeight: 800, color: activeColor }}>
-                  {confidence.toFixed(0)}%
+                  {model.stabilityScore.toFixed(0)}%
                 </Typography>
               </Box>
               <Box sx={{ height: '6px', bgcolor: 'rgba(255,255,255,0.05)', borderRadius: '3px', overflow: 'hidden' }}>
-                <Box sx={{ width: `${confidence}%`, height: '100%', bgcolor: activeColor, borderRadius: '3px', transition: 'width 0.5s ease' }} />
+                <Box
+                  sx={{
+                    width: `${model.stabilityScore}%`,
+                    height: '100%',
+                    bgcolor: activeColor,
+                    borderRadius: '3px',
+                    transition: 'width 0.5s ease',
+                  }}
+                />
               </Box>
             </Box>
           </CardContent>
         </Card>
 
-        {/* Right Card: Leveraged Trade Simulator */}
+        {/* Right Card: Leveraged Scenario Simulator */}
         <Card sx={{ ...glassCard, p: 0 }}>
           <CardContent sx={{ p: { xs: 1.75, sm: 2.5 } }}>
-            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1, mb: 1.75 }}>
-              <Typography sx={{ fontWeight: 700, fontFamily: "'Space Grotesk',sans-serif", color: '#f8fafc', textTransform: 'uppercase', letterSpacing: '0.8px', fontSize: '0.84rem' }}>
-                Leveraged Trade Simulator
+            <Box
+              sx={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 1,
+                mb: 1.75,
+              }}
+            >
+              <Typography
+                sx={{
+                  fontWeight: 700,
+                  fontFamily: "'Space Grotesk',sans-serif",
+                  color: '#f8fafc',
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.8px',
+                  fontSize: '0.84rem',
+                }}
+              >
+                Leveraged Scenario Simulator
               </Typography>
               <Box sx={{ display: 'flex', gap: 0.5, bgcolor: 'rgba(0,0,0,0.35)', p: 0.4, borderRadius: '6px' }}>
                 <button
@@ -583,47 +817,104 @@ const PredictionsTab = ({ coin, coinName, timeframe }) => {
                 </Box>
               </Box>
 
-              <Box sx={{ p: 1.5, borderRadius: '8px', bgcolor: 'rgba(0,0,0,0.22)', border: '1px solid rgba(255,255,255,0.04)' }}>
+              <Box
+                sx={{
+                  p: 1.5,
+                  borderRadius: '8px',
+                  bgcolor: 'rgba(0,0,0,0.22)',
+                  border: '1px solid rgba(255,255,255,0.04)',
+                }}
+              >
                 <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 1 }}>
                   {[
-                    { l: 'Liq. Price', v: fmtPrice(liqPrice), c: liqWarning ? NEON_RED : '#cbd5e1' },
-                    { l: 'Risk : Reward', v: `1 : ${riskRewardRatio}`, c: parseFloat(riskRewardRatio) >= 2 ? NEON_GREEN : AMBER },
-                    { l: 'Stop Loss', v: fmtPrice(slPrice), c: NEON_RED },
+                    {
+                      l: 'Est. Liq. Price',
+                      v: liqPrice !== null ? fmtPrice(liqPrice) : 'None (1x)',
+                      c: liqWarning ? NEON_RED : '#cbd5e1',
+                    },
+                    {
+                      l: 'Risk : Reward',
+                      v: `1 : ${riskRewardRatio}`,
+                      c: parseFloat(riskRewardRatio) >= 2 ? NEON_GREEN : AMBER,
+                    },
+                    { l: '2×ATR Stop', v: fmtPrice(slPrice), c: NEON_RED },
                   ].map((m, idx) => (
                     <Box key={idx} sx={{ textAlign: 'center', minWidth: 0 }}>
                       <Typography sx={{ fontSize: '0.58rem', color: 'rgba(255,255,255,0.4)', mb: 0.25 }}>
                         {m.l}
                       </Typography>
-                      <Typography sx={{ fontWeight: 700, color: m.c, fontSize: '0.75rem', fontFamily: 'monospace', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      <Typography
+                        sx={{
+                          fontWeight: 700,
+                          color: m.c,
+                          fontSize: '0.75rem',
+                          fontFamily: 'monospace',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
                         {m.v}
                       </Typography>
                     </Box>
                   ))}
                 </Box>
                 {liqWarning && (
-                  <Box sx={{ mt: 1.25, p: 0.85, borderRadius: '6px', bgcolor: 'rgba(255,85,85,0.12)', border: `1px solid ${NEON_RED}`, textAlign: 'center' }}>
+                  <Box
+                    sx={{
+                      mt: 1.25,
+                      p: 0.85,
+                      borderRadius: '6px',
+                      bgcolor: 'rgba(255,85,85,0.12)',
+                      border: `1px solid ${NEON_RED}`,
+                      textAlign: 'center',
+                    }}
+                  >
                     <Typography sx={{ fontSize: '0.62rem', color: NEON_RED, fontWeight: 800 }}>
-                      LIQUIDATION REACHED BEFORE STOP LOSS — REDUCE LEVERAGE
+                      LIQUIDATION REACHED BEFORE 2×ATR STOP — REDUCE LEVERAGE
                     </Typography>
                   </Box>
                 )}
               </Box>
 
               <Box>
-                <Typography sx={{ fontSize: '0.62rem', color: 'rgba(255,255,255,0.45)', mb: 0.8, fontWeight: 700, textTransform: 'uppercase' }}>
-                  Leveraged Scenario ROI Projections
+                <Typography
+                  sx={{
+                    fontSize: '0.62rem',
+                    color: 'rgba(255,255,255,0.45)',
+                    mb: 0.8,
+                    fontWeight: 700,
+                    textTransform: 'uppercase',
+                  }}
+                >
+                  Simulated Scenario ROE
                 </Typography>
                 <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 1 }}>
                   {[
-                    { l: '24h ROI', v: roiDay },
-                    { l: '7d ROI', v: roiWeek },
-                    { l: '30d ROI', v: roiMonth },
+                    { l: '24h ROE', v: roiDay },
+                    { l: '7d ROE', v: roiWeek },
+                    { l: '30d ROE', v: roiMonth },
                   ].map((roi, idx) => (
-                    <Box key={idx} sx={{ p: 1, borderRadius: '6px', bgcolor: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.04)', textAlign: 'center' }}>
+                    <Box
+                      key={idx}
+                      sx={{
+                        p: 1,
+                        borderRadius: '6px',
+                        bgcolor: 'rgba(255,255,255,0.02)',
+                        border: '1px solid rgba(255,255,255,0.04)',
+                        textAlign: 'center',
+                      }}
+                    >
                       <Typography sx={{ fontSize: '0.58rem', color: 'rgba(255,255,255,0.4)', mb: 0.25 }}>
                         {roi.l}
                       </Typography>
-                      <Typography sx={{ fontWeight: 800, color: roi.v >= 0 ? NEON_GREEN : NEON_RED, fontSize: '0.78rem', fontFamily: 'monospace' }}>
+                      <Typography
+                        sx={{
+                          fontWeight: 800,
+                          color: roi.v >= 0 ? NEON_GREEN : NEON_RED,
+                          fontSize: '0.78rem',
+                          fontFamily: 'monospace',
+                        }}
+                      >
                         {roi.v >= 0 ? '+' : ''}
                         {roi.v.toFixed(1)}%
                       </Typography>
@@ -636,42 +927,78 @@ const PredictionsTab = ({ coin, coinName, timeframe }) => {
         </Card>
       </Box>
 
-      {/* Quant Drivers Breakdown */}
+      {/* Real Statistical Driver Metrics */}
       <Card sx={{ ...glassCard, p: 0 }}>
         <CardContent sx={{ p: { xs: 1.75, sm: 2.5 } }}>
-          <Typography sx={{ fontWeight: 700, fontFamily: "'Space Grotesk',sans-serif", color: '#f8fafc', textTransform: 'uppercase', letterSpacing: '0.8px', fontSize: '0.84rem', mb: 1.75 }}>
-            Prediction Driver Metrics (AI Inflow &amp; Weighting)
+          <Typography
+            sx={{
+              fontWeight: 700,
+              fontFamily: "'Space Grotesk',sans-serif",
+              color: '#f8fafc',
+              textTransform: 'uppercase',
+              letterSpacing: '0.8px',
+              fontSize: '0.84rem',
+              mb: 1.75,
+            }}
+          >
+            Statistical Model Inputs (Verified OHLCV)
           </Typography>
           <Divider sx={{ bgcolor: 'rgba(255,255,255,0.06)', mb: 2 }} />
-          <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: 1.75 }}>
+          <Box
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))',
+              gap: 1.75,
+            }}
+          >
             {[
               {
-                l: 'Trend Strength Index (ADX)',
-                v: `${adxVal.toFixed(1)}/100`,
-                stat: trendStrength,
-                c: adxVal > 25 ? NEON_CYAN : AMBER,
-                desc: 'Measures overall trend force regardless of direction. Over 25 confirms active trends.',
+                l: 'Wilder ATR (14)',
+                v: `${fmtPrice(model.atr14)} (${model.atrPct.toFixed(2)}%)`,
+                stat: model.atrPct > 3.5 ? 'Wide Dispersion' : 'Controlled Range',
+                c: model.atrPct > 3.5 ? NEON_RED : NEON_CYAN,
+                desc: 'Determines the ±1σ square-root-of-time volatility envelope width.',
               },
               {
-                l: 'RSI Momentum Wave',
-                v: `${rsiVal.toFixed(1)}/100`,
-                stat: rsiVal > 70 ? 'Overbought' : rsiVal < 30 ? 'Oversold' : 'Neutral Momentum',
-                c: rsiVal > 70 ? NEON_RED : rsiVal < 30 ? NEON_GREEN : AMBER,
-                desc: 'Calculates the speed & scale of recent price fluctuations.',
+                l: '30-Bar Regression Slope',
+                v: `${model.regSlopePct >= 0 ? '+' : ''}${model.regSlopePct.toFixed(3)}% / bar`,
+                stat: model.regSlopePct >= 0 ? 'Positive Drift' : 'Negative Drift',
+                c: model.regSlopePct >= 0 ? NEON_GREEN : NEON_RED,
+                desc: 'Ordinary least-squares linear slope over the latest 30 candle closes.',
               },
               {
-                l: 'Volumetric Flows (CMF)',
-                v: cmfVal.toFixed(3),
-                stat: cmfVal > 0.05 ? 'Inflow Pressure' : cmfVal < -0.05 ? 'Outflow Pressure' : 'Balanced Range',
-                c: cmfVal > 0.05 ? NEON_GREEN : cmfVal < -0.05 ? NEON_RED : AMBER,
-                desc: 'Measures volume-weighted accumulation and distribution levels.',
+                l: 'ADX (14) & RSI (14)',
+                v: `ADX ${model.adxVal !== null ? model.adxVal.toFixed(1) : '—'} • RSI ${
+                  model.rsiVal !== null ? model.rsiVal.toFixed(1) : '—'
+                }`,
+                stat:
+                  model.adxVal !== null && model.adxVal > 25
+                    ? 'Trending Regime'
+                    : 'Mean-Reverting',
+                c: model.adxVal !== null && model.adxVal > 25 ? NEON_CYAN : AMBER,
+                desc: 'Realized trend strength and momentum oscillation from loaded candles.',
               },
               {
-                l: 'Neural Network Weight',
-                v: `${confidence.toFixed(1)}%`,
-                stat: confidence > 70 ? 'High Confidence' : 'Moderate Variance',
-                c: activeColor,
-                desc: 'Confidence score computed dynamically across multi-model simulation layers.',
+                l: 'Chaikin Money Flow (20)',
+                v:
+                  model.cmfVal !== null
+                    ? `${model.cmfVal >= 0 ? '+' : ''}${model.cmfVal.toFixed(3)}`
+                    : 'Insufficient data',
+                stat:
+                  model.cmfVal === null
+                    ? 'Unavailable'
+                    : model.cmfVal > 0.05
+                    ? 'Net Accumulation'
+                    : model.cmfVal < -0.05
+                    ? 'Net Distribution'
+                    : 'Neutral Volume',
+                c:
+                  model.cmfVal !== null && model.cmfVal > 0.05
+                    ? NEON_GREEN
+                    : model.cmfVal !== null && model.cmfVal < -0.05
+                    ? NEON_RED
+                    : AMBER,
+                desc: '20-period volume-weighted close location value.',
               },
             ].map((driver, idx) => (
               <Box
@@ -683,11 +1010,19 @@ const PredictionsTab = ({ coin, coinName, timeframe }) => {
                   border: '1px solid rgba(255,255,255,0.04)',
                 }}
               >
-                <Typography sx={{ fontSize: '0.62rem', color: 'rgba(255,255,255,0.45)', fontWeight: 700, mb: 0.5, textTransform: 'uppercase' }}>
+                <Typography
+                  sx={{
+                    fontSize: '0.62rem',
+                    color: 'rgba(255,255,255,0.45)',
+                    fontWeight: 700,
+                    mb: 0.5,
+                    textTransform: 'uppercase',
+                  }}
+                >
                   {driver.l}
                 </Typography>
                 <Box sx={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: 0.75, mb: 0.5 }}>
-                  <Typography sx={{ fontWeight: 800, fontSize: '0.92rem', fontFamily: 'monospace' }}>
+                  <Typography sx={{ fontWeight: 800, fontSize: '0.88rem', fontFamily: 'monospace' }}>
                     {driver.v}
                   </Typography>
                   <Typography sx={{ fontSize: '0.62rem', color: driver.c, fontWeight: 700 }}>
@@ -703,11 +1038,10 @@ const PredictionsTab = ({ coin, coinName, timeframe }) => {
         </CardContent>
       </Card>
 
-      {/* Run AI Quant Report Button */}
+      {/* Open Scenario Ticket Summary Button */}
       <Box sx={{ textAlign: 'center', mt: 0.5, pb: 1 }}>
         <Button
-          onClick={handleGenerate}
-          disabled={generating}
+          onClick={() => setModalOpen(true)}
           variant="contained"
           sx={{
             bgcolor: NEON_GREEN,
@@ -723,64 +1057,11 @@ const PredictionsTab = ({ coin, coinName, timeframe }) => {
             '&:hover': { bgcolor: '#64ff44', boxShadow: '0 8px 24px rgba(57,255,20,0.35)' },
           }}
         >
-          {generating ? (
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-              <CircularProgress size={15} sx={{ color: '#000' }} />
-              <span>Analyzing Neural Models…</span>
-            </Box>
-          ) : (
-            'Generate AI Forecast Report'
-          )}
+          View Statistical Scenario Ticket
         </Button>
       </Box>
 
-      {/* Loader Modal */}
-      {generating && (
-        <Box sx={{ position: 'fixed', inset: 0, bgcolor: 'rgba(5,8,16,0.92)', backdropFilter: 'blur(16px)', zIndex: 10001, display: 'flex', alignItems: 'center', justifyContent: 'center', p: 2 }}>
-          <Box sx={{ width: '100%', maxWidth: '460px', bgcolor: 'rgba(10,14,23,0.98)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '16px', p: { xs: 2.5, sm: 4 }, textAlign: 'center' }}>
-            <CircularProgress sx={{ color: activeColor, mb: 2.5 }} size={42} />
-            <Typography variant="h6" sx={{ color: '#fff', fontWeight: 800, fontFamily: "'Space Grotesk',sans-serif", mb: 2 }}>
-              Quant Analysis Pipeline Running
-            </Typography>
-            <Box sx={{ textAlign: 'left', mt: 1.5 }}>
-              {SIMULATION_STAGES.map((stg, idx) => {
-                let status = 'pending';
-                if (idx < activeStage) status = 'done';
-                else if (idx === activeStage) status = 'active';
-
-                return (
-                  <Box key={idx} className={`loader-stage-item ${status}`}>
-                    {status === 'done' ? (
-                      <span style={{ color: NEON_GREEN, fontWeight: 900, fontSize: '0.8rem' }}>✓</span>
-                    ) : status === 'active' ? (
-                      <span className="loader-stage-dot" />
-                    ) : (
-                      <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: 'rgba(255,255,255,0.1)' }} />
-                    )}
-                    <Typography
-                      sx={{
-                        fontSize: '0.76rem',
-                        fontFamily: "'Space Grotesk',sans-serif",
-                        fontWeight: status === 'active' ? 700 : 500,
-                        color:
-                          status === 'active'
-                            ? activeColor
-                            : status === 'done'
-                            ? 'rgba(255,255,255,0.75)'
-                            : 'rgba(255,255,255,0.3)',
-                      }}
-                    >
-                      {stg}
-                    </Typography>
-                  </Box>
-                );
-              })}
-            </Box>
-          </Box>
-        </Box>
-      )}
-
-      {/* Forecast Report Modal — Scrollable on all screen heights */}
+      {/* Scenario Ticket Modal */}
       {modalOpen && (
         <Box
           onClick={() => setModalOpen(false)}
@@ -822,8 +1103,15 @@ const PredictionsTab = ({ coin, coinName, timeframe }) => {
                 flexWrap: 'wrap',
               }}
             >
-              <Typography sx={{ color: activeColor, fontWeight: 800, fontSize: '0.95rem', fontFamily: "'Space Grotesk',sans-serif" }}>
-                AI QUANT FORECAST REPORT
+              <Typography
+                sx={{
+                  color: activeColor,
+                  fontWeight: 800,
+                  fontSize: '0.9rem',
+                  fontFamily: "'Space Grotesk',sans-serif",
+                }}
+              >
+                STATISTICAL VOLATILITY SCENARIO TICKET
               </Typography>
               <Typography sx={{ color: 'rgba(255,255,255,0.45)', fontSize: '0.75rem', fontWeight: 700 }}>
                 {coinName}/USDT · {timeframe}
@@ -833,32 +1121,16 @@ const PredictionsTab = ({ coin, coinName, timeframe }) => {
             <Box sx={{ p: { xs: 2, sm: 3 }, display: 'flex', flexDirection: 'column', gap: 2 }}>
               <Box
                 sx={{
-                  p: 1.75,
-                  borderRadius: '10px',
-                  bgcolor: 'rgba(0,0,0,0.3)',
-                  border: '1px solid rgba(255,255,255,0.05)',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  flexWrap: 'wrap',
-                  gap: 1,
+                  px: 1.5,
+                  py: 0.85,
+                  borderRadius: '8px',
+                  bgcolor: 'rgba(245,158,11,0.1)',
+                  border: '1px solid rgba(245,158,11,0.3)',
                 }}
               >
-                <Box>
-                  <Typography sx={{ fontSize: '0.6rem', color: 'rgba(255,255,255,0.45)', mb: 0.3 }}>
-                    ACTIVE SCENARIO BIAS
-                  </Typography>
-                  <Typography sx={{ fontWeight: 900, color: activeColor, fontSize: '1rem', fontFamily: "'Space Grotesk',sans-serif" }}>
-                    {scenario.toUpperCase()} — {tradeType} BIAS
-                  </Typography>
-                </Box>
-                <Box sx={{ textAlign: 'right' }}>
-                  <Typography sx={{ fontSize: '0.6rem', color: 'rgba(255,255,255,0.45)', mb: 0.3 }}>
-                    CONFIDENCE
-                  </Typography>
-                  <Typography sx={{ fontWeight: 800, color: NEON_CYAN, fontSize: '1rem', fontFamily: "'Space Grotesk',sans-serif" }}>
-                    {confidence.toFixed(0)}%
-                  </Typography>
-                </Box>
+                <Typography sx={{ fontSize: '0.68rem', color: AMBER, fontWeight: 700 }}>
+                  Statistical Volatility Scenario Simulator — Not Financial Advice. Envelopes reflect historical ATR dispersion, not guaranteed future prices.
+                </Typography>
               </Box>
 
               <Box className="trade-ticket">
@@ -873,21 +1145,21 @@ const PredictionsTab = ({ coin, coinName, timeframe }) => {
                     textTransform: 'uppercase',
                   }}
                 >
-                  Simulated Trade Plan Ticket
+                  Simulated Risk / Envelope Parameters
                 </Typography>
                 <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 1.5 }}>
                   {[
                     { label: 'Entry Price', value: fmtPrice(entry), c: '#fff' },
-                    { label: 'Stop Loss', value: fmtPrice(slPrice), c: NEON_RED },
-                    { label: 'Take Profit (30d)', value: fmtPrice(month.price), c: activeColor },
-                    { label: 'Leverage Select', value: `${leverage}x`, c: NEON_CYAN },
+                    { label: '2×ATR Stop Loss', value: fmtPrice(slPrice), c: NEON_RED },
+                    { label: '30d Envelope Band', value: fmtPrice(month.price), c: activeColor },
+                    { label: 'Leverage', value: `${leverage}x (${tradeType})`, c: NEON_CYAN },
                     {
-                      label: 'Risk/Reward Ratio',
+                      label: 'Risk / Reward',
                       value: `1 : ${riskRewardRatio}`,
                       c: parseFloat(riskRewardRatio) >= 2 ? NEON_GREEN : AMBER,
                     },
                     {
-                      label: 'Est. 30d ROI',
+                      label: 'Simulated 30d ROE',
                       value: `${roiMonth >= 0 ? '+' : ''}${roiMonth.toFixed(1)}%`,
                       c: roiMonth >= 0 ? NEON_GREEN : NEON_RED,
                     },
@@ -898,40 +1170,6 @@ const PredictionsTab = ({ coin, coinName, timeframe }) => {
                       </Typography>
                       <Typography sx={{ fontSize: '0.8rem', fontWeight: 800, color: tk.c, fontFamily: 'monospace' }}>
                         {tk.value}
-                      </Typography>
-                    </Box>
-                  ))}
-                </Box>
-              </Box>
-
-              <Box>
-                <Typography sx={{ fontSize: '0.65rem', color: 'rgba(255,255,255,0.45)', fontWeight: 700, mb: 1, textTransform: 'uppercase' }}>
-                  Key Catalyst Weights
-                </Typography>
-                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>
-                  {[
-                    `Trend Intensity is ${adxVal.toFixed(1)} showing ${
-                      adxVal > 25 ? 'strong directional impulse conditions' : 'low-momentum compression range'
-                    }.`,
-                    `Relative strength is sitting at ${rsiVal.toFixed(1)} confirming ${
-                      rsiVal > 70
-                        ? 'extreme overbought dynamics'
-                        : rsiVal < 30
-                        ? 'deep oversold dynamics'
-                        : 'neutral momentum wave support'
-                    }.`,
-                    `CMF liquidity is ${cmfVal > 0 ? '+' : ''}${cmfVal.toFixed(3)} pointing to ${
-                      cmfVal > 0.05
-                        ? 'institutional accumulation flows'
-                        : cmfVal < -0.05
-                        ? 'institutional distribution pressure'
-                        : 'neutral transaction flows'
-                    }.`,
-                  ].map((t, i) => (
-                    <Box key={i} sx={{ display: 'flex', gap: 1, alignItems: 'flex-start' }}>
-                      <Box sx={{ width: 6, height: 6, bgcolor: activeColor, borderRadius: '50%', mt: 0.65, flexShrink: 0 }} />
-                      <Typography sx={{ color: 'rgba(255,255,255,0.55)', fontSize: '0.75rem', lineHeight: 1.45 }}>
-                        {t}
                       </Typography>
                     </Box>
                   ))}
@@ -953,7 +1191,7 @@ const PredictionsTab = ({ coin, coinName, timeframe }) => {
                     '&:hover': { bgcolor: '#fff' },
                   }}
                 >
-                  Acknowledge &amp; Close
+                  Close
                 </Button>
               </Box>
             </Box>
