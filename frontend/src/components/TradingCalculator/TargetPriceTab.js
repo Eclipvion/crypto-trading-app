@@ -22,6 +22,14 @@ function TargetPriceTab({
     const [targetMode, setTargetMode] = useState('roi'); // 'roi' or 'profit'
     const [targetValue, setTargetValue] = useState('50'); // 50% ROI or $500 profit
 
+    React.useEffect(() => {
+        const base = parseFloat(sharedEntryPrice) || currentPrice;
+        if (base && base > 0) {
+            setEntryPrice(base.toString());
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [selectedCoin?.symbol]);
+
     const handleNumberInput = (val, setter) => {
         const sanitized = val.replace(/[^0-9.]/g, '');
         const parts = sanitized.split('.');

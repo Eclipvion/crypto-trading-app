@@ -45,9 +45,15 @@ function CalculatorSummaryCard({
     const formatPrice = (val) => {
         if (val === null || val === undefined || isNaN(val) || val === '') return '0.00';
         const num = parseFloat(val);
-        if (num < 0.0001) return num.toFixed(8);
-        if (num < 1) return num.toFixed(6);
-        if (num < 10) return num.toFixed(4);
+        if (num === 0) return '0.00';
+        const abs = Math.abs(num);
+        if (abs < 0.01) {
+            const leadingZeros = Math.max(0, Math.floor(-Math.log10(abs)));
+            const prec = Math.min(leadingZeros + 4, 12);
+            return num.toFixed(prec).replace(/0+$/, '');
+        }
+        if (abs < 1) return num.toFixed(6);
+        if (abs < 10) return num.toFixed(4);
         return num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     };
 
@@ -139,9 +145,9 @@ Projected ROI: ${roi >= 0 ? '+' : ''}${parseFloat(roi || 0).toFixed(2)}%
     };
 
     return (
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
+        <Box className="summary-card-paper" sx={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
             {/* Header Title with Copy Action */}
-            <Box className="summary-card-header" sx={{ mb: 2, pb: 1.5, borderBottom: '1px solid rgba(57, 255, 20, 0.1)' }}>
+            <Box className="summary-card-header" sx={{ mb: 2, pb: 1.5, borderBottom: '1px solid rgba(57, 255, 20, 0.1)', flexWrap: 'wrap', gap: 1 }}>
                 <Typography className="summary-card-title">
                     <ShowChartIcon sx={{ color: 'var(--neon-cyan)', fontSize: '1.1rem' }} />
                     {customTitle}
@@ -189,7 +195,7 @@ Projected ROI: ${roi >= 0 ? '+' : ''}${parseFloat(roi || 0).toFixed(2)}%
             <div className="details-content" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                 
                 {/* 1. Trade Key Metrics Grid */}
-                <Box className="details-grid" sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 1.8 }}>
+                <Box className="details-grid" sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 135px), 1fr))', gap: 1.25 }}>
                     
                     <div className="details-item">
                         <Typography variant="caption" color="textSecondary" sx={{ textTransform: 'uppercase', letterSpacing: '0.5px' }}>Position Side</Typography>
@@ -230,7 +236,7 @@ Projected ROI: ${roi >= 0 ? '+' : ''}${parseFloat(roi || 0).toFixed(2)}%
                         Capital & Margin Allocation
                     </Typography>
 
-                    <Box className="details-grid" sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 1.8 }}>
+                    <Box className="details-grid" sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 135px), 1fr))', gap: 1.25 }}>
                         <div className="details-item">
                             <Typography variant="caption" color="textSecondary">Required Margin</Typography>
                             <Typography variant="body1" fontWeight="bold" sx={{ mt: 0.2 }}>

@@ -21,6 +21,19 @@ function DcaCalculatorTab({
 
     const [targetExit, setTargetExit] = useState(currentPrice ? (currentPrice * 1.15).toFixed(2) : '109250');
 
+    React.useEffect(() => {
+        if (currentPrice && currentPrice > 0) {
+            const dec = currentPrice < 1 ? 6 : 2;
+            setOrders([
+                { id: 1, price: (currentPrice * 1.0).toFixed(dec), amount: '500' },
+                { id: 2, price: (currentPrice * 0.95).toFixed(dec), amount: '750' },
+                { id: 3, price: (currentPrice * 0.90).toFixed(dec), amount: '1000' }
+            ]);
+            setTargetExit((currentPrice * 1.15).toFixed(dec));
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [selectedCoin?.symbol]);
+
     // Add new DCA order tier
     const handleAddOrder = () => {
         if (orders.length >= 6) return;

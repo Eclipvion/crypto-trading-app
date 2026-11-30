@@ -3,7 +3,6 @@ import { Box, Typography, Tooltip, CircularProgress } from '@mui/material';
 import ShowChartIcon from '@mui/icons-material/ShowChart';
 import TrendingUpIcon from '@mui/icons-material/TrendingUp';
 import TrendingDownIcon from '@mui/icons-material/TrendingDown';
-import EqualizerIcon from '@mui/icons-material/Equalizer';
 import './MarketSummary.css';
 
 function MarketSummary() {

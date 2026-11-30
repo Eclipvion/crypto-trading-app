@@ -4,8 +4,6 @@ import {
   Typography,
   Card,
   CardContent,
-  Divider,
-  Grid,
   Table,
   TableBody,
   TableCell,
@@ -581,7 +579,8 @@ const IndicatorsTab = ({ coin, coinName, timeframe }) => {
           value={searchText}
           onChange={(e) => setSearchText(e.target.value)}
           sx={{
-            minWidth: '240px',
+            width: { xs: '100%', sm: '240px' },
+            minWidth: 0,
             '& .MuiOutlinedInput-root': {
               height: '32px', bgcolor: 'rgba(0,0,0,0.2)', borderRadius: '7px',
               color: '#f8fafc', fontSize: '0.76rem',
@@ -596,7 +595,7 @@ const IndicatorsTab = ({ coin, coinName, timeframe }) => {
       </Box>
 
       {/* ── TOP SUMMARY DASHBOARD ── */}
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(3, 1fr)' }, gap: 2.5, width: '100%' }}>
+      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 265px), 1fr))', gap: 2, width: '100%' }}>
         {/* Moving Averages Summary: Speedometer SVG Gauge */}
         <Card className="shimmer-card" sx={glassCard}>
           <CardContent sx={{ p: 2.5, display: 'flex', flexDirection: 'column', height: '100%', justifyContent: 'space-between' }}>
@@ -712,7 +711,7 @@ const IndicatorsTab = ({ coin, coinName, timeframe }) => {
 
       {/* ── DETAILS GRID ── */}
       <Box sx={{
-        display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr', lg: 'repeat(3, 1fr)' }, gap: 2.5, width: '100%'
+        display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 285px), 1fr))', gap: 2, width: '100%'
       }}>
         {/* COLUMN 1 */}
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>

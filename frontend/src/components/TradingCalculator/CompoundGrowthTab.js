@@ -195,7 +195,7 @@ function CompoundGrowthTab() {
                         Growth Milestone Roadmap
                     </Typography>
                     <Box sx={{ overflowX: 'auto', width: '100%' }}>
-                        <Table size="small" sx={{ '& .MuiTableCell-root': { borderColor: 'rgba(255,255,255,0.06)', py: 1 }, minWidth: '400px' }}>
+                        <Table size="small" sx={{ '& .MuiTableCell-root': { borderColor: 'rgba(255,255,255,0.06)', py: 1, px: { xs: 1, sm: 1.5 }, fontSize: { xs: '0.75rem', sm: '0.82rem' } }, width: '100%' }}>
                         <TableHead>
                             <TableRow>
                                 <TableCell sx={{ color: 'text.secondary', fontWeight: 700 }}>Trade #</TableCell>

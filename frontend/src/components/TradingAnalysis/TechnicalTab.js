@@ -13,7 +13,8 @@ import {
   AMBER, 
   glassCard, 
   statRow, 
-  fmtPrice 
+  fmtPrice,
+  getPricePrecision
 } from './constants';
 
 const TechnicalTab = ({ coin, coinName, timeframe, chartMode, calcEntryPrice, calcExitPrice, calcPositionType }) => {
@@ -167,8 +168,10 @@ const TechnicalTab = ({ coin, coinName, timeframe, chartMode, calcEntryPrice, ca
       },
       rightPriceScale: {
         borderColor: 'rgba(57, 255, 20, 0.15)', // Neon green borders matching theme
-        textColor: 'rgba(248, 250, 252, 0.7)',
+        textColor: 'rgba(248, 250, 252, 0.78)',
         axisLineVisible: true,
+        autoScale: true,
+        minimumWidth: 74,
       },
       timeScale: {
         borderColor: 'rgba(57, 255, 20, 0.15)', // Neon green borders matching theme
@@ -267,11 +270,15 @@ const TechnicalTab = ({ coin, coinName, timeframe, chartMode, calcEntryPrice, ca
 
     chart.subscribeCrosshairMove(updateLegend);
 
-    // Resize handling
+    // Resize handling (responsive width and height)
+    const getResponsiveChartHeight = () => (window.innerWidth < 600 ? 280 : 380);
+    chart.applyOptions({ height: getResponsiveChartHeight() });
+
     const handleResize = () => {
       if (chartContainerRef.current && chartRef.current) {
         chartRef.current.chart.applyOptions({
           width: chartContainerRef.current.clientWidth,
+          height: getResponsiveChartHeight(),
         });
       }
     };
@@ -299,6 +306,33 @@ const TechnicalTab = ({ coin, coinName, timeframe, chartMode, calcEntryPrice, ca
     if (!chartRef.current || klineData.length === 0 || chartMode !== 'tradingview') return;
 
     const { candlestickSeries, emaSeries, volumeSeries, chart } = chartRef.current;
+
+    // Dynamically set Y-axis decimal precision & minMove so micro-prices (e.g. 0.0000005) show all digits
+    const highs = klineData.map((d) => d.high);
+    const lows = klineData.map((d) => d.low);
+    const dataRange = Math.max(...highs) - Math.min(...lows);
+    const refPrice = klineData[klineData.length - 1]?.close || 0;
+    const dynamicPrecision = getPricePrecision(refPrice, dataRange);
+    const dynamicMinMove = Number(Math.pow(10, -dynamicPrecision).toFixed(dynamicPrecision));
+    const dynamicPriceFormat = {
+      type: 'custom',
+      minMove: dynamicMinMove,
+      formatter: (p) => {
+        const val = Number(p);
+        if (!isFinite(val)) return '';
+        return val >= 1000
+          ? val.toLocaleString(undefined, {
+              minimumFractionDigits: dynamicPrecision,
+              maximumFractionDigits: dynamicPrecision,
+            })
+          : val.toFixed(dynamicPrecision);
+      },
+    };
+    candlestickSeries.applyOptions({ priceFormat: dynamicPriceFormat });
+    emaSeries.applyOptions({ priceFormat: dynamicPriceFormat });
+    chart.priceScale('right').applyOptions({
+      minimumWidth: dynamicPrecision >= 7 ? 98 : 74,
+    });
 
     candlestickSeries.setData(klineData.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })));
     emaSeries.setData(emaData);
@@ -400,7 +434,7 @@ const TechnicalTab = ({ coin, coinName, timeframe, chartMode, calcEntryPrice, ca
         lineWidth: 2,
         lineStyle: 2, // dashed
         axisLabelVisible: true,
-        title: `ENTRY: $${price.toFixed(2)}`,
+        title: `ENTRY: ${fmtPrice(price)}`,
       });
     }
 
@@ -417,7 +451,7 @@ const TechnicalTab = ({ coin, coinName, timeframe, chartMode, calcEntryPrice, ca
         lineWidth: 2,
         lineStyle: 2, // dashed
         axisLabelVisible: true,
-        title: `EXIT: $${price.toFixed(2)}`,
+        title: `EXIT: ${fmtPrice(price)}`,
       });
     }
   }, [calcEntryPrice, calcExitPrice, calcPositionType, chartMode, klineData]);
@@ -498,11 +532,11 @@ const TechnicalTab = ({ coin, coinName, timeframe, chartMode, calcEntryPrice, ca
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, width: '100%' }}>
-      {/* ══ ROW 1: Chart (fluid) + Gauge (fixed 320px) ══ */}
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '1fr 320px' }, gap: 2, width: '100%' }}>
+      {/* ══ ROW 1: Chart (fluid) + Gauge (fixed 295px on lg+) ══ */}
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1fr) 295px' }, gap: 2, width: '100%' }}>
         {/* ─ TradingView Chart fills remaining width ─ */}
-        <Box sx={{ ...glassCard, p: 2, display: 'flex', flexDirection: 'column', minHeight: chartMode === 'tradingview' ? '480px' : '320px' }}>
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1.5 }}>
+        <Box sx={{ ...glassCard, p: { xs: 1.5, sm: 2 }, display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: chartMode === 'tradingview' ? { xs: '360px', sm: '470px' } : '300px' }}>
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1, mb: 1.5 }}>
             <Typography sx={{ fontSize: '0.68rem', color: 'rgba(255,255,255,0.4)', fontFamily: "'Space Grotesk',sans-serif", fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.7px' }}>
               {chartMode === 'tradingview' ? 'Real-time Price Action' : 'Simulated Price Action'} · {timeframe} · {coinName}
             </Typography>
@@ -522,25 +556,25 @@ const TechnicalTab = ({ coin, coinName, timeframe, chartMode, calcEntryPrice, ca
           )}
 
           {/* Chart element container */}
-          <Box sx={{ flex: 1, position: 'relative', width: '100%', minHeight: chartMode === 'tradingview' ? '380px' : '180px' }}>
+          <Box sx={{ flex: 1, position: 'relative', width: '100%', minHeight: chartMode === 'tradingview' ? { xs: '280px', sm: '380px' } : '180px' }}>
             {chartMode === 'tradingview' && (
               <>
                 {loadingKlines && klineData.length === 0 ? (
-                  <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '380px' }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: { xs: '280px', sm: '380px' } }}>
                     <CircularProgress size={24} sx={{ color: NEON_GREEN }} />
                   </Box>
                 ) : null}
 
-                <Box ref={chartContainerRef} style={{ width: '100%', height: '380px', display: klineData.length > 0 ? 'block' : 'none' }} />
+                <Box ref={chartContainerRef} sx={{ width: '100%', height: { xs: '280px', sm: '380px' }, display: klineData.length > 0 ? 'block' : 'none' }} />
 
                 {!loadingKlines && klineData.length === 0 && (
                   <Box sx={{ width: '100%', overflowX: 'auto', '&::-webkit-scrollbar': { height: '3px' }, '&::-webkit-scrollbar-thumb': { bgcolor: 'rgba(57,255,20,0.2)' } }}>
-                    <svg viewBox={`-30 0 ${CW + 38} ${CH}`} preserveAspectRatio="xMidYMid meet"
+                    <svg viewBox={`-72 0 ${CW + 96} ${CH}`} preserveAspectRatio="xMidYMid meet"
                       style={{ display: 'block', width: '100%', height: `${CH}px` }}>
                       {yLabels.map((yl, i) => (
                         <g key={i}>
-                          <line x1={-30} y1={yl.y} x2={CW + 8} y2={yl.y} stroke="rgba(255,255,255,0.04)" strokeDasharray="4 4" />
-                          <text x={-4} y={yl.y + 4} textAnchor="end" fill="rgba(255,255,255,0.18)" fontSize="7.5" fontFamily="'Space Grotesk',sans-serif">{fmtPrice(yl.p)}</text>
+                          <line x1={-72} y1={yl.y} x2={CW + 8} y2={yl.y} stroke="rgba(255,255,255,0.04)" strokeDasharray="4 4" />
+                          <text x={-5} y={yl.y + 3} textAnchor="end" fill="rgba(255,255,255,0.45)" fontSize="7" fontFamily="'JetBrains Mono','Space Grotesk',monospace">{fmtPrice(yl.p)}</text>
                         </g>
                       ))}
                       {candles.map((c, i) => {
@@ -588,12 +622,12 @@ const TechnicalTab = ({ coin, coinName, timeframe, chartMode, calcEntryPrice, ca
 
             {chartMode === 'simulated' && (
               <Box sx={{ width: '100%', overflowX: 'auto', '&::-webkit-scrollbar': { height: '3px' }, '&::-webkit-scrollbar-thumb': { bgcolor: 'rgba(57,255,20,0.2)' } }}>
-                <svg viewBox={`-30 0 ${CW + 38} ${CH}`} preserveAspectRatio="xMidYMid meet"
+                <svg viewBox={`-72 0 ${CW + 96} ${CH}`} preserveAspectRatio="xMidYMid meet"
                   style={{ display: 'block', width: '100%', height: `${CH}px` }}>
                   {yLabels.map((yl, i) => (
                     <g key={i}>
-                      <line x1={-30} y1={yl.y} x2={CW + 8} y2={yl.y} stroke="rgba(255,255,255,0.04)" strokeDasharray="4 4" />
-                      <text x={-4} y={yl.y + 4} textAnchor="end" fill="rgba(255,255,255,0.18)" fontSize="7.5" fontFamily="'Space Grotesk',sans-serif">{fmtPrice(yl.p)}</text>
+                      <line x1={-72} y1={yl.y} x2={CW + 8} y2={yl.y} stroke="rgba(255,255,255,0.04)" strokeDasharray="4 4" />
+                      <text x={-5} y={yl.y + 3} textAnchor="end" fill="rgba(255,255,255,0.45)" fontSize="7" fontFamily="'JetBrains Mono','Space Grotesk',monospace">{fmtPrice(yl.p)}</text>
                     </g>
                   ))}
                   {candles.map((c, i) => {
@@ -704,8 +738,8 @@ const TechnicalTab = ({ coin, coinName, timeframe, chartMode, calcEntryPrice, ca
         </Box>
       </Box>
 
-      {/* ══ ROW 2: 3 equal columns — Sentiment+Vol | Key Levels | Fibonacci ══ */}
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(3, 1fr)' }, gap: 2, width: '100%' }}>
+      {/* ══ ROW 2: Auto-fit responsive columns — Sentiment+Vol | Key Levels | Fibonacci ══ */}
+      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 265px), 1fr))', gap: 2, width: '100%' }}>
         {/* ─ Sentiment + Volatility ─ */}
         <Box sx={{ ...glassCard, p: 2.5 }}>
           <Typography sx={{ fontSize: '0.65rem', color: 'rgba(255,255,255,0.4)', fontFamily: "'Space Grotesk',sans-serif", fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.7px', mb: 1.75 }}>
@@ -733,7 +767,7 @@ const TechnicalTab = ({ coin, coinName, timeframe, chartMode, calcEntryPrice, ca
             { l: `Volatility (${timeframe})`, v: `${coin.volatility.toFixed(2)}%  (${coin.volatility > 5 ? 'HIGH' : 'LOW'})`, c: coin.volatility > 5 ? NEON_RED : NEON_GREEN },
             { l: 'Quote Volume', v: `$${(coin.quoteVolume / 1e6).toFixed(2)}M`,   c: '#f8fafc' },
             { l: 'Trades (24h)', v: coin.count ? Math.floor(coin.count).toLocaleString() : 'N/A', c: '#f8fafc' },
-            { l: 'ATR (est.)',   v: `$${(coin.price * coin.volatility / 100).toFixed(4)}`, c: AMBER },
+            { l: 'ATR (est.)',   v: fmtPrice(coin.price * coin.volatility / 100), c: AMBER },
           ].map((x, i) => (
             <Box key={i} sx={{ ...statRow, mb: 0.5 }}>
               <Typography sx={{ fontSize: '0.7rem', color: 'rgba(255,255,255,0.4)', fontWeight: 600 }}>{x.l}</Typography>
@@ -800,8 +834,8 @@ const TechnicalTab = ({ coin, coinName, timeframe, chartMode, calcEntryPrice, ca
           {/* Order book spread + funding rate mini stats */}
           <Typography sx={{ fontSize: '0.62rem', color: 'rgba(255,255,255,0.3)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.5px', mb: 1 }}>Market Microstructure</Typography>
           {[
-            { l: 'Order Book Spread', v: `$${(coin.resistanceLevel - coin.supportLevel).toFixed(4)}`, c: AMBER },
-            { l: 'High/Low Range',    v: `$${(coin.highPrice - coin.lowPrice).toFixed(4)}`,           c: NEON_CYAN },
+            { l: 'Order Book Spread', v: fmtPrice(coin.resistanceLevel - coin.supportLevel), c: AMBER },
+            { l: 'High/Low Range',    v: fmtPrice(coin.highPrice - coin.lowPrice),           c: NEON_CYAN },
             { l: 'Funding Rate (est)',v: `${(coin.priceChangePercent * 0.0025).toFixed(4)}%`,         c: coin.priceChangePercent > 0 ? NEON_GREEN : NEON_RED },
           ].map((x, i) => (
             <Box key={i} sx={{ ...statRow, mb: 0.5 }}>

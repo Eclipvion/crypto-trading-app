@@ -29,12 +29,19 @@ function ScaleOutCalculatorTab({
         { id: 2, exitPrice: currentPrice ? (currentPrice * 1.10).toFixed(2) : '104500', portionPercent: 50 }
     ]);
 
-    // Sync entry price when currentPrice is available and entryPrice is empty/default
+    // Sync entry price & targets when selectedCoin / currentPrice changes
     useEffect(() => {
-        if (currentPrice && (!sharedEntryPrice && entryPrice === '95000')) {
-            setEntryPrice(currentPrice.toString());
+        const base = parseFloat(sharedEntryPrice) || currentPrice;
+        if (base && base > 0) {
+            const dec = base < 1 ? 6 : 2;
+            setEntryPrice(base.toString());
+            setTargets([
+                { id: 1, exitPrice: (base * 1.05).toFixed(dec), portionPercent: 50 },
+                { id: 2, exitPrice: (base * 1.10).toFixed(dec), portionPercent: 50 }
+            ]);
         }
-    }, [currentPrice]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [selectedCoin?.symbol]);
 
     const handleNumberInput = (val, setter) => {
         const sanitized = val.replace(/[^0-9.]/g, '');
@@ -152,7 +159,7 @@ function ScaleOutCalculatorTab({
         <Box sx={{ display: 'flex', gap: '28px', flexDirection: { xs: 'column', lg: 'row' } }}>
             {/* Input Form Column */}
             <Box sx={{ flex: 1.2 }}>
-                <Box sx={{ mb: 2.5, display: 'flex', justifyContent: 'space-between', alignItems: 'center', pb: 1.5, borderBottom: '1px solid rgba(57, 255, 20, 0.1)' }}>
+                <Box sx={{ mb: 2.5, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1, pb: 1.5, borderBottom: '1px solid rgba(57, 255, 20, 0.1)' }}>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                         <TrackChangesIcon sx={{ color: '#39ff14', fontSize: 18 }} />
                         <Typography sx={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 800, fontSize: '0.8rem', color: '#39ff14', textTransform: 'uppercase', letterSpacing: '1.2px' }}>

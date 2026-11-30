@@ -16,10 +16,21 @@ function RiskPositionSizeTab({
 }) {
     const [accountCapital, setAccountCapital] = useState('10000');
     const [riskPercent, setRiskPercent] = useState(2); // default 2% risk
-    const [entryPrice, setEntryPrice] = useState(sharedEntryPrice || currentPrice ? (sharedEntryPrice || currentPrice.toString()) : '95000');
+    const [entryPrice, setEntryPrice] = useState(sharedEntryPrice || (currentPrice ? currentPrice.toString() : '95000'));
     const [stopLossPrice, setStopLossPrice] = useState('93100'); // 2% SL default
     const [targetExitPrice, setTargetExitPrice] = useState('100700'); // 6% gain default (1:3 RR)
     const [leverage, setLeverage] = useState(5);
+
+    React.useEffect(() => {
+        const base = parseFloat(sharedEntryPrice) || currentPrice;
+        if (base && base > 0) {
+            const dec = base < 1 ? 6 : 2;
+            setEntryPrice(base.toString());
+            setStopLossPrice((base * (sharedPositionType === 'short' ? 1.02 : 0.98)).toFixed(dec));
+            setTargetExitPrice((base * (sharedPositionType === 'short' ? 0.94 : 1.06)).toFixed(dec));
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [selectedCoin?.symbol]);
 
     const handleNumberInput = (val, setter) => {
         const sanitized = val.replace(/[^0-9.]/g, '');
