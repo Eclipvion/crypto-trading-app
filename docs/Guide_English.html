@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Eclipvion Trade — Guide Book (English)</title>
+<link rel="stylesheet" href="_style.css"></head><body>
+
+<div class="cover">
+<h1>Eclipvion Trade</h1>
+<div class="sub">Real-Data Crypto Market Analysis &amp; Paper Trading Terminal<br>Complete Project Guide Book</div>
+<div class="badge">English Edition · v2026.1</div>
+<p style="margin-top:60px;color:#64748b">100% free · No API keys · No fake data · Educational simulator only</p>
+</div>
+
+<h2>Contents</h2>
+<ol class="toc">
+<li>What is Eclipvion Trade?</li><li>Benefits — why use it</li><li>How it works (architecture)</li>
+<li>Page-by-page guide</li><li>Backend services &amp; API</li><li>How to run</li>
+<li>Data honesty &amp; limits</li><li>Security</li><li>Troubleshooting</li><li>Glossary</li><li>Build phases completed</li></ol>
+
+<h2>1. What is Eclipvion Trade?</h2>
+<p>Eclipvion Trade is a web terminal for studying the cryptocurrency market. It shows live prices from public exchanges, professional charts, technical indicators, order-book and futures information, a risk calculator, and a <b>paper-trading wallet</b> (virtual $10,000 USDT) so you can practise without risking real money.</p>
+<div class="warn"><b>Important:</b> It is a simulator for education. It never places real orders and nothing here is financial advice.</div>
+
+<h2>2. Benefits</h2>
+<table><tr><th>Feature</th><th>Benefit to you</th></tr>
+<tr><td>Real data only</td><td>Prices, volume, RSI, spread and funding come from real exchanges — nothing invented. If data is missing it says "Unavailable".</td></tr>
+<tr><td>Free &amp; key-less</td><td>No subscription, no API keys, no account needed.</td></tr>
+<tr><td>Automatic failover</td><td>If Binance is blocked or slow the app switches to Binance Vision → Bybit → OKX and shows which source is live.</td></tr>
+<tr><td>Pro charts</td><td>13 timeframes, EMA/Bollinger/VWAP/SuperTrend/Fibonacci/Pivots, RSI and MACD panes, multi-chart grid, PNG export.</td></tr>
+<tr><td>Paper trading</td><td>Practise Spot and Futures (leverage, fees, TP/SL, liquidation) with exact exchange rounding rules.</td></tr>
+<tr><td>Risk calculators</td><td>Position size, liquidation price, break-even, DCA, targets, compounding.</td></tr>
+<tr><td>Heatmap &amp; screener</td><td>Spot strong/weak coins and sectors in seconds.</td></tr>
+<tr><td>Alerts</td><td>Price, % move, RSI and volume-breakout alerts; push to a closed tab when the local backend runs.</td></tr>
+<tr><td>Works offline-ish</td><td>Frontend alone works; backend adds 24/7 engine, database and push.</td></tr></table>
+
+<h2>3. How It Works</h2>
+<h3>Two tiers</h3>
+<ul><li><b>Tier A — Standalone:</b> only the React app. Data directly from public exchanges; wallet saved in your browser (IndexedDB).</li>
+<li><b>Tier B — Backend Gateway:</b> a local Node.js server (port 5000) that fetches data once, shares it with the app over one WebSocket, stores your wallet in SQLite, runs paper orders 24/7, screens the Top-100 coins and sends push alerts.</li></ul>
+<h3>Data source chain</h3>
+<pre>Backend Gateway → Binance → Binance Vision mirror → Bybit V5 → OKX V5 → Cached (STALE)</pre>
+<p>The status pill (top-right) shows state (<code>LIVE</code>, <code>STALE</code>…), source and latency.</p>
+
+<h2 class="pg">4. Page-by-Page Guide</h2>
+<h3>4.1 Top Bar (every page)</h3>
+<ul><li><b>Brand + menu</b> (mobile hamburger opens the sidebar).</li>
+<li><b>Market stats:</b> 24h USDT volume, breadth (% advancing vs declining), BTC volume share — all computed from live tickers.</li>
+<li><b>Search / Ctrl+K:</b> opens the Command Palette.</li><li><b>Bell:</b> Alerts manager with active-count badge.</li>
+<li><b>Status pill:</b> LIVE/STALE, source, latency.</li></ul>
+<p>Below it, a scrolling <b>price ticker</b> (BTC, ETH, SOL, BNB, XRP, ADA, DOGE) — click to select a coin.</p>
+
+<h3>4.2 Sidebar</h3>
+<p>Navigation between <b>Dashboard, Analytics, Trade Calc, Portfolio</b>; Market Summary; starred Watchlist; and the <b>Paper Wallet</b> balance widget. On phones it becomes a slide-out drawer plus a bottom navigation bar.</p>
+
+<h3>4.3 Dashboard (Market)</h3>
+<ul><li><b>Selected coin panel:</b> price, 24h change/high/low/volume/trades, spread and funding (when available), mini close trend, ATR, speedometer gauge (Buy/Neutral/Sell from many indicators), RSI, MACD and Classic Pivots.</li>
+<li><b>Confluence Matrix:</b> Bullish/Bearish/Neutral for 5m, 15m, 1h, 4h, 1d with the rule shown (EMA21&gt;EMA50, Price&gt;EMA21, RSI 53/47, MACD histogram, SuperTrend). Indicator summary only.</li>
+<li><b>Screener table:</b> tabs Gainers / Losers / Hot / Strategy; sort by Price, 24h %, 1h %, Volume, Trades, ATR%; filters Favorites, sectors (L1, L2, AI, Meme, DeFi, POW, Oracle…), Vol&gt;$10M/$100M, RSI&lt;30, RSI&gt;70, Volume Breakout (Top-100 scope). BUY/SELL buttons send the trade to the Calculator.</li>
+<li><b>Volume Heatmap:</b> treemap sized by real 24h volume, coloured by real 1h % or 24h %, filter by sector.</li></ul>
+
+<h3>4.4 Analytics</h3>
+<table><tr><th>Tab</th><th>What it gives you</th></tr>
+<tr><td>Technical</td><td>Candlestick / Heikin-Ashi / Line / Area, 13 timeframes, 500+ candles, overlays (EMA 9/21/50/200, Bollinger, VWAP, SuperTrend, Fibonacci, Pivots), RSI &amp; MACD panes, ENTRY/TP/SL/LIQ lines with “Set on Chart” click, fullscreen, PNG snapshot, 1x1/2x1/2x2 multi-chart. Y-axis shows tiny prices like 0.0000005 correctly.</td></tr>
+<tr><td>Order Book &amp; Futures</td><td>Top-20 bids/asks (sequence-validated), spread, imbalance, depth chart, Large Market Trades tape, funding rate, open interest, long/short ratio, taker volume. Unavailable states show the exact reason.</td></tr>
+<tr><td>Patterns</td><td>Detected chart formations with target and invalidation levels.</td></tr>
+<tr><td>Indicators</td><td>Moving averages, oscillators, Ichimoku, SuperTrend, volatility with signal votes.</td></tr>
+<tr><td>Predictions</td><td>Statistical scenario projections and leveraged ROI simulator (educational).</td></tr></table>
+
+<h3>4.5 Trade Calculator (6 tabs)</h3>
+<ul><li><b>PnL &amp; Futures</b> — profit, ROI, fees, liquidation, break-even, R:R. Buttons: <i>Send to Paper Simulator</i>, <i>Copy Summary</i>, <i>Share PNG Card</i>.</li>
+<li><b>Risk &amp; Position</b> — size and margin from capital and risk %.</li><li><b>Target Exit</b> — price needed for a target ROI/profit.</li>
+<li><b>DCA Grid</b> — up to 6 averaging tiers.</li><li><b>Compound Growth</b> — expected-value roadmap.</li><li><b>Scaling Targets</b> — partial take-profits.</li></ul>
+<p><b>Templates:</b> save/load presets such as “Scalp 20x • 10% margin”.</p>
+
+<h3>4.6 Portfolio (Paper Trading)</h3>
+<ul><li>Virtual wallet $10,000: available balance, used margin, unrealized/realized PnL, equity; Reset and Top-Up.</li>
+<li>Place Market/Limit, Long/Short, Spot/Futures orders with exact tick/step/min-notional rules and fees (Spot 0.1%, Futures 0.02%/0.05%).</li>
+<li>Open positions: entry, mark, liq price, PnL, ROE; edit TP/SL; close 25%/50%/100%.</li>
+<li>Journal: order history, fills, win rate, profit factor, average win/loss, equity curve, CSV/JSON export, PNG result cards.</li></ul>
+
+<h3>4.7 Alerts</h3>
+<p>Bell icon → create alerts: Price Above/Below, % Rise/Drop, RSI&lt;30 / RSI&gt;70, Volume Breakout. They fire as toast + optional chime + browser notification. With the backend running you can also enable <b>closed-tab Web Push</b>. The window states clearly whether you are BACKEND ONLINE or STANDALONE.</p>
+
+<h3>4.8 Command Palette (Ctrl+K)</h3>
+<p>Type to jump to any of 400+ USDT pairs, switch views, open alerts, change timeframe, toggle favorites, switch Long/Short or Futures/Spot, toggle heatmap.</p>
+
+<h2 class="pg">5. Backend Services &amp; API</h2>
+<table><tr><th>Endpoint / Channel</th><th>Purpose</th></tr>
+<tr><td><code>GET /api/v1/health</code></td><td>Status, active provider, latency, VAPID key</td></tr>
+<tr><td><code>/api/v1/market/*</code></td><td>exchange-info, tickers, klines, indicators</td></tr>
+<tr><td><code>/api/v1/intel/*</code></td><td>depth, large-trades, futures</td></tr>
+<tr><td><code>/api/v1/screener/snapshot</code>, <code>/confluence/:symbol</code></td><td>Top-100 screener and 5-timeframe confluence</td></tr>
+<tr><td><code>/api/v1/portfolio/*</code></td><td>wallet, orders, positions, close, journal export</td></tr>
+<tr><td><code>/api/v1/alerts/*</code></td><td>alert CRUD, VAPID key, push-subscribe</td></tr>
+<tr><td><code>/api/v1/sync/*</code></td><td>import browser data to SQLite, preferences, export</td></tr>
+<tr><td><code>ws://localhost:5000/ws</code></td><td>tickers:all, kline, depth, trades, status:provider, portfolio:events, alerts:events</td></tr></table>
+
+<h2>6. How To Run (summary)</h2>
+<pre>cd backend ; npm install ; npm start        (Terminal 1)
+cd frontend ; npm install ; npm start       (Terminal 2)
+open http://localhost:3000</pre>
+<p>Standalone: run only the frontend. Docker: <code>docker compose up --build</code>. Full details: <code>RUN_GUIDE.md</code>.</p>
+
+<h2>7. Data Honesty &amp; Limits</h2>
+<ul><li>No Market Cap, no fake RSI/spread/funding/latency. Missing data = “Unavailable”.</li>
+<li>1h % comes from real 1h candles, not derived from 24h.</li>
+<li>Futures data can be region-restricted; the app tells you why.</li>
+<li>Indicators/Confluence are summaries of maths, not recommendations.</li>
+<li>Closed-tab alerts work only while the backend process is running (PC on and awake).</li>
+<li>Paper fills use live prices; real markets have slippage and liquidity differences.</li></ul>
+
+<h2>8. Security</h2>
+<ul><li>Backend binds to 127.0.0.1 by default.</li><li>Set <code>API_TOKEN</code> before exposing it beyond your PC.</li>
+<li>Rate-limit per IP, WebSocket client cap, validated inputs, prepared SQL statements.</li>
+<li>VAPID private key stays in <code>backend/data/vapid.json</code> (git-ignored).</li></ul>
+
+<h2>9. Troubleshooting</h2>
+<table><tr><th>Problem</th><th>Fix</th></tr>
+<tr><td>node:sqlite error</td><td>Install Node.js 24+</td></tr><tr><td>Pill shows DIRECT</td><td>Backend not running — start it</td></tr>
+<tr><td>Port busy</td><td>Change <code>PORT</code> or stop the old process</td></tr><tr><td>No push alerts</td><td>Backend running + enable Web Push in Alerts</td></tr>
+<tr><td>Binance blocked</td><td>Automatic fallback to Vision/Bybit/OKX</td></tr></table>
+
+<h2>10. Glossary</h2>
+<table><tr><th>Term</th><th>Meaning</th></tr>
+<tr><td>RSI</td><td>Momentum 0–100; &lt;30 oversold, &gt;70 overbought</td></tr><tr><td>MACD</td><td>Trend/momentum from two EMAs</td></tr>
+<tr><td>ATR%</td><td>Average candle range as % of price (volatility)</td></tr><tr><td>Funding rate</td><td>Periodic payment between longs and shorts on perpetuals</td></tr>
+<tr><td>Open Interest</td><td>Total open futures contracts</td></tr><tr><td>Liquidation</td><td>Forced close when margin is exhausted</td></tr>
+<tr><td>ROE</td><td>Return on margin (equity)</td></tr><tr><td>Spread</td><td>Best ask minus best bid</td></tr>
+<tr><td>Confluence</td><td>Agreement of several indicators/timeframes</td></tr><tr><td>VAPID</td><td>Standard keys enabling free Web Push</td></tr></table>
+
+<h2>11. Build Phases Completed</h2>
+<table><tr><th>Phase</th><th>Delivered</th></tr>
+<tr><td>0</td><td>Spec, audit, cleanup</td></tr><tr><td>1 + B1</td><td>Multi-provider stream hub, verified TA engine, gateway</td></tr>
+<tr><td>2A/2B</td><td>Pro charting workspace</td></tr><tr><td>3 + B2</td><td>Order book, large trades, futures intel</td></tr>
+<tr><td>4 + B3</td><td>Paper trading, SQLite/IndexedDB, portfolio</td></tr>
+<tr><td>5 + B4 + 7.1</td><td>Heatmap, screener, confluence, alerts, palette, share cards</td></tr>
+<tr><td>6 + B5</td><td>Docker/Nginx single origin, security, verification (22/22 tests)</td></tr>
+<tr><td>7.2</td><td>Optional DexScreener lookup — not implemented</td></tr></table>
+</body></html>
