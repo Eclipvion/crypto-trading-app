@@ -250,10 +250,18 @@ function EquityCurveChart({ equityCurve, initialBalance }) {
         <svg
           ref={svgRef}
           viewBox={`0 0 ${chart.width} ${chart.height}`}
+          preserveAspectRatio="xMidYMid meet"
           width="100%"
-          height="205"
-          style={{ display: 'block', touchAction: 'pan-y', cursor: 'crosshair' }}
-          onMouseMove={handlePointerMove}
+          style={{
+            display: 'block',
+            width: '100%',
+            height: 'auto',
+            minHeight: '140px',
+            maxHeight: '220px',
+            touchAction: 'pan-y',
+            cursor: 'crosshair',
+          }}
+          onPointerMove={handlePointerMove}
           onMouseLeave={() => setHoverIdx(null)}
         >
           <defs>
@@ -1057,7 +1065,7 @@ function PortfolioView({
         </Box>
 
         {/* Wallet Controls: Reset, Top Up, Fee Settings */}
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.85, flexWrap: 'wrap' }}>
+        <Box className="simulator-banner-actions">
           <Button
             size="small"
             variant={activeControlPanel === 'reset' ? 'contained' : 'outlined'}
@@ -1130,7 +1138,7 @@ function PortfolioView({
                   label="Starting Balance (USDT)"
                   value={resetAmountInput}
                   onChange={(e) => setResetAmountInput(e.target.value.replace(/[^0-9.]/g, ''))}
-                  sx={{ width: 175 }}
+                  sx={{ width: { xs: '100%', sm: 175 } }}
                 />
                 <Button
                   variant="contained"
@@ -1184,7 +1192,7 @@ function PortfolioView({
                   label="Top-Up USDT"
                   value={topUpAmountInput}
                   onChange={(e) => setTopUpAmountInput(e.target.value.replace(/[^0-9.]/g, ''))}
-                  sx={{ width: 140 }}
+                  sx={{ width: { xs: '100%', sm: 140 } }}
                 />
                 <Button
                   variant="contained"
@@ -1235,21 +1243,21 @@ function PortfolioView({
                   label="Spot Fee (%)"
                   value={spotFeePctInput}
                   onChange={(e) => setSpotFeePctInput(e.target.value.replace(/[^0-9.]/g, ''))}
-                  sx={{ width: 145 }}
+                  sx={{ width: { xs: '100%', sm: 145 } }}
                 />
                 <TextField
                   size="small"
                   label="Futures Maker (%)"
                   value={makerFeePctInput}
                   onChange={(e) => setMakerFeePctInput(e.target.value.replace(/[^0-9.]/g, ''))}
-                  sx={{ width: 165 }}
+                  sx={{ width: { xs: '100%', sm: 165 } }}
                 />
                 <TextField
                   size="small"
                   label="Futures Taker (%)"
                   value={takerFeePctInput}
                   onChange={(e) => setTakerFeePctInput(e.target.value.replace(/[^0-9.]/g, ''))}
-                  sx={{ width: 165 }}
+                  sx={{ width: { xs: '100%', sm: 165 } }}
                 />
                 <Button variant="contained" disabled={walletActionBusy} onClick={handleSaveFees}>
                   Save Fee Schedule
@@ -1510,6 +1518,9 @@ function PortfolioView({
             <ToggleButton
               value="long"
               sx={{
+                whiteSpace: 'nowrap',
+                fontSize: { xs: '0.72rem', sm: '0.82rem' },
+                px: { xs: 0.75, sm: 1.5 },
                 '&.Mui-selected': {
                   bgcolor: 'rgba(0, 230, 118, 0.16) !important',
                   color: '#00e676 !important',
@@ -1526,6 +1537,9 @@ function PortfolioView({
                   disabled={marketType === 'spot'}
                   sx={{
                     width: '100%',
+                    whiteSpace: 'nowrap',
+                    fontSize: { xs: '0.72rem', sm: '0.82rem' },
+                    px: { xs: 0.75, sm: 1.5 },
                     '&.Mui-selected': {
                       bgcolor: 'rgba(255, 61, 0, 0.16) !important',
                       color: '#ff3d00 !important',
@@ -1627,7 +1641,14 @@ function PortfolioView({
           )}
 
           {/* Margin & Quantity Synchronized Inputs */}
-          <Box sx={{ display: 'flex', gap: 1.25, mb: 1 }}>
+          <Box
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+              gap: 1.25,
+              mb: 1,
+            }}
+          >
             <TextField
               fullWidth
               size="small"
@@ -1673,7 +1694,14 @@ function PortfolioView({
           <Divider sx={{ mb: 1.5 }} />
 
           {/* Optional Take Profit & Stop Loss */}
-          <Box sx={{ display: 'flex', gap: 1.25, mb: 0.75 }}>
+          <Box
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+              gap: 1.25,
+              mb: 0.75,
+            }}
+          >
             <TextField
               fullWidth
               size="small"
@@ -2035,7 +2063,7 @@ function PortfolioView({
                                       placeholder="Leave blank to clear"
                                       value={editTpVal}
                                       onChange={(e) => setEditTpVal(e.target.value.replace(/[^0-9.]/g, ''))}
-                                      sx={{ width: 165 }}
+                                      sx={{ width: { xs: '100%', sm: 165 } }}
                                     />
                                     <TextField
                                       size="small"
@@ -2043,7 +2071,7 @@ function PortfolioView({
                                       placeholder="Leave blank to clear"
                                       value={editSlVal}
                                       onChange={(e) => setEditSlVal(e.target.value.replace(/[^0-9.]/g, ''))}
-                                      sx={{ width: 165 }}
+                                      sx={{ width: { xs: '100%', sm: 165 } }}
                                     />
                                     <Button
                                       size="small"
@@ -2310,6 +2338,9 @@ function PortfolioView({
         <Tabs
           value={journalTab}
           onChange={(_, v) => setJournalTab(v)}
+          variant="scrollable"
+          scrollButtons="auto"
+          allowScrollButtonsMobile
           sx={{
             minHeight: 36,
             mb: 1.25,

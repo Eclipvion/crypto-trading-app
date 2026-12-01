@@ -5,14 +5,17 @@
 
 .portfolio-workspace {
   width: 100%;
+  max-width: 100%;
   height: 100%;
   min-height: 0;
+  min-width: 0;
+  box-sizing: border-box;
   overflow-y: auto;
   overflow-x: hidden;
   padding: 16px 20px 32px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 16px;
   background: radial-gradient(circle at 12% 0%, rgba(0, 229, 255, 0.05), transparent 42%),
     radial-gradient(circle at 88% 10%, rgba(124, 77, 255, 0.05), transparent 38%),
     #08090d;
@@ -25,6 +28,10 @@
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.32);
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  box-sizing: border-box;
 }
 
 .simulator-banner {
@@ -37,50 +44,76 @@
   border-radius: 12px;
   background: linear-gradient(90deg, rgba(255, 171, 0, 0.09) 0%, rgba(0, 229, 255, 0.07) 55%, rgba(18, 22, 33, 0.9) 100%);
   border: 1px solid rgba(255, 171, 0, 0.28);
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.simulator-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .portfolio-kpi-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr));
   gap: 12px;
+  min-width: 0;
+  width: 100%;
 }
 
 .portfolio-main-grid {
   display: grid;
-  grid-template-columns: minmax(320px, 410px) minmax(0, 1fr);
-  gap: 18px;
+  grid-template-columns: minmax(300px, 390px) minmax(0, 1fr);
+  gap: 16px;
   align-items: start;
+  min-width: 0;
+  width: 100%;
 }
 
 .journal-kpi-grid {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
   gap: 10px;
+  min-width: 0;
+  width: 100%;
 }
 
 .portfolio-table-scroll {
+  display: block;
   width: 100%;
+  max-width: 100%;
   overflow-x: auto;
+  overflow-y: hidden;
   -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 229, 255, 0.28) rgba(255, 255, 255, 0.03);
+}
+
+.portfolio-table-scroll::-webkit-scrollbar {
+  height: 6px;
+}
+
+.portfolio-table-scroll::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 99px;
+}
+
+.portfolio-table-scroll::-webkit-scrollbar-thumb {
+  background: rgba(0, 229, 255, 0.28);
+  border-radius: 99px;
 }
 
 .portfolio-mono {
   font-family: 'JetBrains Mono', 'Space Grotesk', monospace !important;
 }
 
-@media (max-width: 1360px) {
-  .journal-kpi-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 1120px) {
+/* Stack Order Ticket above Positions/Equity on laptops & tablets so neither side gets squished */
+@media (max-width: 1280px) {
   .portfolio-main-grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .portfolio-kpi-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -89,13 +122,39 @@
     height: auto;
     overflow: visible;
     padding: 12px 10px 28px;
-    gap: 14px;
+    gap: 12px;
+  }
+
+  .portfolio-table-scroll .MuiTableCell-root {
+    padding: 8px 9px;
+    font-size: 0.76rem;
   }
 }
 
-@media (max-width: 599.98px) {
+@media (max-width: 639.98px) {
+  .simulator-banner {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 10px 12px;
+    gap: 10px;
+  }
+
+  .simulator-banner-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .simulator-banner-actions .MuiButton-root {
+    padding-left: 6px !important;
+    padding-right: 6px !important;
+    font-size: 0.68rem !important;
+    white-space: nowrap;
+  }
+
   .portfolio-kpi-grid {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
   }
 
@@ -103,14 +162,18 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
   }
-
-  .simulator-banner {
-    padding: 10px 12px;
-  }
 }
 
-@media (max-width: 360px) {
+@media (max-width: 420px) {
   .portfolio-workspace {
-    padding: 8px 6px 24px;
+    padding: 8px 8px 24px;
+  }
+
+  .portfolio-kpi-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .simulator-banner-actions {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
