@@ -1,25 +1,30 @@
-version: '3.8'
-
 services:
-  # Backend Express Server
+  # Tier-0 Market Gateway, TA Worker, SQLite Paper Engine & VAPID Push Hub
   backend:
     build:
       context: ./backend
       dockerfile: Dockerfile
     ports:
-      - "5000:5000"
+      - "127.0.0.1:5000:5000"
     environment:
-      - PORT=5000
       - NODE_ENV=production
-    restart: always
+      - PORT=5000
+      - HOST=0.0.0.0
+      - CORS_ORIGIN=http://localhost:3000
+      - SQLITE_DB_PATH=/usr/src/app/data/eclipvion.db
+    volumes:
+      - ./backend/data:/usr/src/app/data
+    restart: unless-stopped
 
-  # Frontend React App (served via Nginx)
+  # Single-Origin React Terminal + Nginx Reverse Proxy (/api & /ws -> backend:5000)
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      args:
+        REACT_APP_BACKEND_URL: same-origin
     ports:
       - "3000:80"
     depends_on:
       - backend
-    restart: always
+    restart: unless-stopped

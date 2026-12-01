@@ -1,24 +1,25 @@
-# Stage 1: Build the React application
-FROM node:18-alpine AS build
+# Stage 1: Build the React production bundle
+FROM node:24-alpine AS build
 
 WORKDIR /app
 
-# Install dependencies
 COPY package*.json ./
 RUN npm install
 
-# Copy source code and build the project
 COPY . .
+
+# Default to single-origin (/api & /ws via Nginx) inside Docker
+ARG REACT_APP_BACKEND_URL=same-origin
+ENV REACT_APP_BACKEND_URL=$REACT_APP_BACKEND_URL
+
 RUN npm run build
 
-# Stage 2: Serve the application using Nginx
+# Stage 2: Serve SPA + single-origin /api & /ws reverse proxy via Nginx
 FROM nginx:stable-alpine
 
-# Copy built files from the build stage to Nginx web root
+COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/build /usr/share/nginx/html
 
-# Expose port 80 to the outside world
 EXPOSE 80
 
-# Start Nginx
 CMD ["nginx", "-g", "daemon off;"]

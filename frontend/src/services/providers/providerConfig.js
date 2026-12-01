@@ -3,15 +3,67 @@
  * 100% Free, Key-less Public Exchange Endpoints + Local Tier-0 Backend Gateway
  */
 
-const rawBackendHttp = (process.env.REACT_APP_BACKEND_URL || 'http://localhost:5000').replace(/\/+$/, '');
-const defaultBackendWs = `${rawBackendHttp.replace(/^http/i, 'ws')}/ws`;
+function resolveBackendEndpoints() {
+  const rawEnv = (process.env.REACT_APP_BACKEND_URL || '').trim();
+  const isSameOrigin = rawEnv === 'same-origin' || rawEnv === '/';
+
+  const httpBase = isSameOrigin
+    ? ''
+    : (rawEnv || 'http://localhost:5000').replace(/\/+$/, '');
+
+  let wsBase;
+  if (process.env.REACT_APP_BACKEND_WS_URL) {
+    wsBase = process.env.REACT_APP_BACKEND_WS_URL.trim();
+  } else if (isSameOrigin) {
+    if (typeof window !== 'undefined' && window.location?.host) {
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      wsBase = `${proto}//${window.location.host}/ws`;
+    } else {
+      wsBase = 'ws://localhost:5000/ws';
+    }
+  } else {
+    wsBase = `${httpBase.replace(/^http/i, 'ws')}/ws`;
+  }
+
+  return { httpBase, wsBase };
+}
+
+export function getConfiguredApiToken() {
+  if (process.env.REACT_APP_API_TOKEN) {
+    return process.env.REACT_APP_API_TOKEN.trim();
+  }
+  try {
+    if (typeof localStorage !== 'undefined') {
+      return (localStorage.getItem('eclipvion_api_token') || '').trim();
+    }
+  } catch (_e) {
+    // ignore storage access issues
+  }
+  return '';
+}
+
+export function buildBackendAuthHeaders(extraHeaders = {}) {
+  const token = getConfiguredApiToken();
+  if (!token) return { ...extraHeaders };
+  return {
+    ...extraHeaders,
+    Authorization: `Bearer ${token}`,
+  };
+}
+
+const resolvedBackend = resolveBackendEndpoints();
 
 export const PROVIDER_CONFIG = {
   backend: {
     id: 'BACKEND',
     label: 'BACKEND GATEWAY',
-    httpBase: rawBackendHttp,
-    wsUrl: process.env.REACT_APP_BACKEND_WS_URL || defaultBackendWs,
+    httpBase: resolvedBackend.httpBase,
+    get wsUrl() {
+      const token = getConfiguredApiToken();
+      if (!token) return resolvedBackend.wsBase;
+      const sep = resolvedBackend.wsBase.includes('?') ? '&' : '?';
+      return `${resolvedBackend.wsBase}${sep}token=${encodeURIComponent(token)}`;
+    },
     healthTimeoutMs: 2500,
   },
   binance: {
@@ -116,10 +168,14 @@ export async function fetchJsonWithMetrics(url, { timeoutMs = STREAM_TIMING.FETC
   const start = typeof performance !== 'undefined' ? performance.now() : Date.now();
 
   try {
+    const headers =
+      providerId === 'BACKEND'
+        ? buildBackendAuthHeaders({ Accept: 'application/json' })
+        : { Accept: 'application/json' };
     const response = await fetch(url, {
       method: 'GET',
       signal: controller.signal,
-      headers: { Accept: 'application/json' },
+      headers,
     });
     const rttMs = Math.max(
       1,
