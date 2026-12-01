@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="ur" dir="rtl" class="rtl"><head><meta charset="utf-8"><title>Eclipvion Trade — گائیڈ بک (اردو)</title>
+<link rel="stylesheet" href="_style.css"></head><body class="rtl">
+
+<div class="cover">
+<h1>Eclipvion Trade</h1>
+<div class="sub">حقیقی ڈیٹا پر مبنی کرپٹو مارکیٹ اینالیسس اور پیپر ٹریڈنگ ٹرمینل<br>مکمل پروجیکٹ گائیڈ بک</div>
+<div class="badge">اردو ایڈیشن · v2026.1</div>
+<p style="margin-top:60px;color:#64748b">100٪ مفت · کوئی API کلید نہیں · کوئی جعلی ڈیٹا نہیں · صرف تعلیمی سمیولیٹر</p>
+</div>
+
+<h2>فہرست</h2>
+<ol class="toc">
+<li>Eclipvion Trade کیا ہے؟</li><li>فوائد</li><li>یہ کیسے کام کرتا ہے</li>
+<li>صفحہ بہ صفحہ رہنمائی</li><li>بیک اینڈ سروسز اور API</li><li>چلانے کا طریقہ</li>
+<li>ڈیٹا کی دیانت داری اور حدود</li><li>سیکیورٹی</li><li>مسائل اور حل</li><li>اصطلاحات</li><li>مکمل مراحل</li></ol>
+
+<h2>1. Eclipvion Trade کیا ہے؟</h2>
+<p>Eclipvion Trade ایک ویب ٹرمینل ہے جس سے آپ کرپٹو کرنسی مارکیٹ کو سمجھ اور سیکھ سکتے ہیں۔ اس میں پبلک ایکسچینجز سے <b>لائیو قیمتیں</b>، پروفیشنل چارٹس، ٹیکنیکل انڈیکیٹرز، آرڈر بک اور فیوچرز کی معلومات، رسک کیلکولیٹر اور <b>پیپر ٹریڈنگ والٹ</b> (فرضی $10,000 USDT) شامل ہیں تاکہ آپ اصل پیسے کے بغیر مشق کر سکیں۔</p>
+<div class="warn"><b>اہم:</b> یہ صرف تعلیم کے لیے سمیولیٹر ہے۔ یہ کبھی اصل آرڈر نہیں لگاتا اور اس میں کوئی چیز مالی مشورہ نہیں ہے۔</div>
+
+<h2>2. فوائد</h2>
+<table><tr><th>خصوصیت</th><th>آپ کو کیا فائدہ</th></tr>
+<tr><td>صرف حقیقی ڈیٹا</td><td>قیمت، والیوم، RSI، اسپریڈ اور فنڈنگ سب اصل ایکسچینجز سے آتے ہیں — کچھ بنا کر نہیں دکھایا جاتا۔ ڈیٹا نہ ہو تو "Unavailable" لکھا آتا ہے۔</td></tr>
+<tr><td>مفت اور بغیر کلید</td><td>نہ سبسکرپشن، نہ API کلید، نہ اکاؤنٹ۔</td></tr>
+<tr><td>خودکار متبادل ذریعہ</td><td>Binance بند یا سست ہو تو ایپ خود Binance Vision ← Bybit ← OKX پر چلی جاتی ہے اور بتاتی ہے کہ کون سا ذریعہ لائیو ہے۔</td></tr>
+<tr><td>پرو چارٹس</td><td>13 ٹائم فریمز، EMA/Bollinger/VWAP/SuperTrend/Fibonacci/Pivots، RSI اور MACD پین، ملٹی چارٹ گرڈ، PNG ایکسپورٹ۔</td></tr>
+<tr><td>پیپر ٹریڈنگ</td><td>اسپاٹ اور فیوچرز (لیوریج، فیس، TP/SL، لیکویڈیشن) کی مشق، ایکسچینج کے درست راؤنڈنگ قواعد کے ساتھ۔</td></tr>
+<tr><td>رسک کیلکولیٹرز</td><td>پوزیشن سائز، لیکویڈیشن پرائس، بریک ایون، DCA، ٹارگٹس، کمپاؤنڈنگ۔</td></tr>
+<tr><td>ہیٹ میپ اور اسکرینر</td><td>مضبوط/کمزور کوائنز اور سیکٹرز سیکنڈوں میں۔</td></tr>
+<tr><td>الرٹس</td><td>قیمت، فیصد حرکت، RSI اور والیوم بریک آؤٹ الرٹس؛ بیک اینڈ چل رہا ہو تو بند ٹیب پر بھی پُش۔</td></tr>
+<tr><td>بیک اینڈ کے بغیر بھی</td><td>صرف فرنٹ اینڈ بھی چلتا ہے؛ بیک اینڈ 24/7 انجن، ڈیٹابیس اور پُش کا اضافہ کرتا ہے۔</td></tr></table>
+
+<h2>3. یہ کیسے کام کرتا ہے</h2>
+<h3>دو درجے</h3>
+<ul><li><b>Tier A — اسٹینڈ الون:</b> صرف React ایپ۔ ڈیٹا براہ راست پبلک ایکسچینجز سے؛ والٹ آپ کے براؤزر (IndexedDB) میں محفوظ ہوتا ہے۔</li>
+<li><b>Tier B — بیک اینڈ گیٹ وے:</b> مقامی Node.js سرور (پورٹ 5000) جو ڈیٹا ایک بار لے کر ایپ کو ایک WebSocket پر بھیجتا ہے، والٹ SQLite میں رکھتا ہے، پیپر آرڈرز 24/7 چلاتا ہے، ٹاپ-100 کوائنز اسکرین کرتا ہے اور پُش الرٹس بھیجتا ہے۔</li></ul>
+<h3>ڈیٹا ذرائع کی ترتیب</h3>
+<pre>Backend Gateway → Binance → Binance Vision → Bybit V5 → OKX V5 → Cached (STALE)</pre>
+<p>اوپر دائیں جانب اسٹیٹس پل حالت (<code>LIVE</code>, <code>STALE</code>…)، ذریعہ اور لیٹنسی دکھاتا ہے۔</p>
+
+<h2 class="pg">4. صفحہ بہ صفحہ رہنمائی</h2>
+<h3>4.1 ٹاپ بار (ہر صفحے پر)</h3>
+<ul><li><b>برانڈ اور مینو</b> (موبائل پر ہیمبرگر سائیڈ بار کھولتا ہے)۔</li>
+<li><b>مارکیٹ اعداد:</b> 24 گھنٹے کا USDT والیوم، بریڈتھ (کتنے کوائنز اوپر/نیچے)، BTC والیوم شیئر — سب لائیو ٹکرز سے۔</li>
+<li><b>Search / Ctrl+K:</b> کمانڈ پیلیٹ کھولتا ہے۔</li><li><b>گھنٹی:</b> الرٹس مینیجر، فعال الرٹس کے بیج کے ساتھ۔</li>
+<li><b>اسٹیٹس پل:</b> LIVE/STALE، ذریعہ، لیٹنسی۔</li></ul>
+<p>اس کے نیچے چلتا ہوا <b>پرائس ٹکر</b> ہے (BTC, ETH, SOL, BNB, XRP, ADA, DOGE) — کلک کر کے کوائن منتخب کریں۔</p>
+
+<h3>4.2 سائیڈ بار</h3>
+<p><b>Dashboard، Analytics، Trade Calc، Portfolio</b> کے درمیان نیویگیشن؛ مارکیٹ سمری؛ ستارے والی واچ لسٹ؛ اور <b>پیپر والٹ</b> بیلنس ویجٹ۔ فون پر یہ سلائیڈ آؤٹ دراز اور نیچے بوٹم نیویگیشن بار بن جاتا ہے۔</p>
+
+<h3>4.3 ڈیش بورڈ (مارکیٹ)</h3>
+<ul><li><b>منتخب کوائن پینل:</b> قیمت، 24 گھنٹے کی تبدیلی/ہائی/لو/والیوم/ٹریڈز، اسپریڈ اور فنڈنگ (دستیاب ہو تو)، منی کلوز ٹرینڈ، ATR، اسپیڈومیٹر گیج (کئی انڈیکیٹرز سے Buy/Neutral/Sell)، RSI، MACD اور کلاسک پیوٹس۔</li>
+<li><b>Confluence Matrix:</b> 5m، 15m، 1h، 4h، 1d پر Bullish/Bearish/Neutral، قاعدے کے ساتھ (EMA21&gt;EMA50، Price&gt;EMA21، RSI 53/47، MACD ہسٹوگرام، SuperTrend)۔ صرف انڈیکیٹر خلاصہ۔</li>
+<li><b>اسکرینر ٹیبل:</b> ٹیبز Gainers / Losers / Hot / Strategy؛ ترتیب قیمت، 24h %، 1h %، والیوم، ٹریڈز، ATR% پر؛ فلٹرز Favorites، سیکٹرز (L1, L2, AI, Meme, DeFi, POW, Oracle…)، Vol&gt;$10M/$100M، RSI&lt;30، RSI&gt;70، Volume Breakout (ٹاپ-100)۔ BUY/SELL بٹن ٹریڈ کو کیلکولیٹر میں بھیج دیتے ہیں۔</li>
+<li><b>والیوم ہیٹ میپ:</b> اصل 24h والیوم کے مطابق سائز، اصل 1h % یا 24h % سے رنگ، سیکٹر فلٹر۔</li></ul>
+
+<h3>4.4 اینالیٹکس</h3>
+<table><tr><th>ٹیب</th><th>کیا ملتا ہے</th></tr>
+<tr><td>Technical</td><td>Candlestick / Heikin-Ashi / Line / Area، 13 ٹائم فریمز، 500+ کینڈلز، اوورلیز (EMA 9/21/50/200، Bollinger، VWAP، SuperTrend، Fibonacci، Pivots)، RSI اور MACD پین، ENTRY/TP/SL/LIQ لائنیں اور چارٹ پر کلک سے "Set on Chart"، فل اسکرین، PNG اسنیپ شاٹ، 1x1/2x1/2x2 ملٹی چارٹ۔ Y-axis پر 0.0000005 جیسی چھوٹی قیمت بھی پوری دکھائی دیتی ہے۔</td></tr>
+<tr><td>Order Book &amp; Futures</td><td>ٹاپ-20 بڈز/ایسکس (ترتیب کی تصدیق شدہ)، اسپریڈ، امبیلنس، ڈیپتھ چارٹ، Large Market Trades ٹیپ، فنڈنگ ریٹ، اوپن انٹرسٹ، لانگ/شارٹ ریشو، ٹیکر والیوم۔ دستیاب نہ ہو تو وجہ لکھی ہوتی ہے۔</td></tr>
+<tr><td>Patterns</td><td>چارٹ فارمیشنز، ٹارگٹ اور انویلیڈیشن لیول کے ساتھ۔</td></tr>
+<tr><td>Indicators</td><td>موونگ ایوریجز، آسیلیٹرز، Ichimoku، SuperTrend، والٹیلیٹی اور سگنل ووٹس۔</td></tr>
+<tr><td>Predictions</td><td>شماریاتی منظرنامے اور لیوریجڈ ROI سمیولیٹر (تعلیمی)۔</td></tr></table>
+
+<h3>4.5 ٹریڈ کیلکولیٹر (6 ٹیبز)</h3>
+<ul><li><b>PnL &amp; Futures</b> — منافع، ROI، فیس، لیکویڈیشن، بریک ایون، R:R۔ بٹن: <i>Send to Paper Simulator</i>، <i>Copy Summary</i>، <i>Share PNG Card</i>۔</li>
+<li><b>Risk &amp; Position</b> — سرمائے اور رسک % سے سائز اور مارجن۔</li><li><b>Target Exit</b> — مطلوبہ ROI/منافع کے لیے درکار قیمت۔</li>
+<li><b>DCA Grid</b> — 6 اوسط درجوں تک۔</li><li><b>Compound Growth</b> — متوقع قدر کا روڈ میپ۔</li><li><b>Scaling Targets</b> — جزوی ٹیک پرافٹس۔</li></ul>
+<p><b>ٹیمپلیٹس:</b> "Scalp 20x • 10% margin" جیسے پری سیٹس محفوظ/لوڈ کریں۔</p>
+
+<h3>4.6 پورٹ فولیو (پیپر ٹریڈنگ)</h3>
+<ul><li>فرضی والٹ $10,000: دستیاب بیلنس، استعمال شدہ مارجن، غیر حقیقی/حقیقی PnL، ایکویٹی؛ Reset اور Top-Up۔</li>
+<li>Market/Limit، Long/Short، Spot/Futures آرڈرز، درست tick/step/min-notional قواعد اور فیس (اسپاٹ 0.1٪، فیوچرز 0.02٪/0.05٪) کے ساتھ۔</li>
+<li>کھلی پوزیشنز: انٹری، مارک، لیکویڈیشن پرائس، PnL، ROE؛ TP/SL ایڈٹ؛ 25٪/50٪/100٪ کلوز۔</li>
+<li>جرنل: آرڈر ہسٹری، فلز، ون ریٹ، پرافٹ فیکٹر، اوسط جیت/ہار، ایکویٹی کرو، CSV/JSON ایکسپورٹ، PNG رزلٹ کارڈز۔</li></ul>
+
+<h3>4.7 الرٹس</h3>
+<p>گھنٹی کا آئیکن ← الرٹس بنائیں: Price Above/Below، % Rise/Drop، RSI&lt;30 / RSI&gt;70، Volume Breakout۔ یہ ٹوسٹ، اختیاری آواز اور براؤزر نوٹیفکیشن کے طور پر آتے ہیں۔ بیک اینڈ چل رہا ہو تو <b>بند ٹیب Web Push</b> بھی آن کر سکتے ہیں۔ ونڈو واضح بتاتی ہے کہ آپ BACKEND ONLINE ہیں یا STANDALONE۔</p>
+
+<h3>4.8 کمانڈ پیلیٹ (Ctrl+K)</h3>
+<p>ٹائپ کر کے 400+ USDT پئیرز میں سے کسی پر جائیں، ویوز بدلیں، الرٹس کھولیں، ٹائم فریم بدلیں، فیورٹ ٹوگل کریں، Long/Short یا Futures/Spot بدلیں، ہیٹ میپ ٹوگل کریں۔</p>
+
+<h2 class="pg">5. بیک اینڈ سروسز اور API</h2>
+<table><tr><th>اینڈ پوائنٹ / چینل</th><th>مقصد</th></tr>
+<tr><td><code>GET /api/v1/health</code></td><td>اسٹیٹس، فعال پروائیڈر، لیٹنسی، VAPID کلید</td></tr>
+<tr><td><code>/api/v1/market/*</code></td><td>exchange-info، tickers، klines، indicators</td></tr>
+<tr><td><code>/api/v1/intel/*</code></td><td>depth، large-trades، futures</td></tr>
+<tr><td><code>/api/v1/screener/snapshot</code>، <code>/confluence/:symbol</code></td><td>ٹاپ-100 اسکرینر اور 5 ٹائم فریم کنفلوئنس</td></tr>
+<tr><td><code>/api/v1/portfolio/*</code></td><td>والٹ، آرڈرز، پوزیشنز، کلوز، جرنل ایکسپورٹ</td></tr>
+<tr><td><code>/api/v1/alerts/*</code></td><td>الرٹ CRUD، VAPID کلید، push-subscribe</td></tr>
+<tr><td><code>/api/v1/sync/*</code></td><td>براؤزر ڈیٹا SQLite میں امپورٹ، ترجیحات، ایکسپورٹ</td></tr>
+<tr><td><code>ws://localhost:5000/ws</code></td><td>tickers:all، kline، depth، trades، status:provider، portfolio:events، alerts:events</td></tr></table>
+
+<h2>6. چلانے کا طریقہ (خلاصہ)</h2>
+<pre>cd backend ; npm install ; npm start        (Terminal 1)
+cd frontend ; npm install ; npm start       (Terminal 2)
+http://localhost:3000</pre>
+<p>اسٹینڈ الون: صرف فرنٹ اینڈ چلائیں۔ ڈاکر: <code>docker compose up --build</code>۔ مکمل تفصیل: <code>RUN_GUIDE.md</code>۔</p>
+
+<h2>7. ڈیٹا کی دیانت داری اور حدود</h2>
+<ul><li>مارکیٹ کیپ نہیں، جعلی RSI/اسپریڈ/فنڈنگ/لیٹنسی نہیں۔ ڈیٹا نہ ہو تو "Unavailable"۔</li>
+<li>1h % اصل 1h کینڈلز سے آتا ہے، 24h سے نہیں بنایا جاتا۔</li>
+<li>فیوچرز ڈیٹا علاقے کی پابندی کی وجہ سے بند ہو سکتا ہے؛ ایپ وجہ بتاتی ہے۔</li>
+<li>انڈیکیٹرز/کنفلوئنس ریاضی کا خلاصہ ہیں، مشورہ نہیں۔</li>
+<li>بند ٹیب الرٹس صرف اسی وقت چلتے ہیں جب بیک اینڈ پراسیس چل رہا ہو (PC آن اور جاگا ہوا)۔</li>
+<li>پیپر فل لائیو قیمت پر ہوتے ہیں؛ اصل مارکیٹ میں سلپیج اور لیکویڈیٹی کا فرق ہوتا ہے۔</li></ul>
+
+<h2>8. سیکیورٹی</h2>
+<ul><li>بیک اینڈ بطور ڈیفالٹ 127.0.0.1 پر بائنڈ ہوتا ہے۔</li><li>اپنے PC سے باہر کھولنے سے پہلے <code>API_TOKEN</code> سیٹ کریں۔</li>
+<li>فی IP ریٹ لمٹ، WebSocket کلائنٹ حد، ان پٹ کی تصدیق، تیار شدہ SQL اسٹیٹمنٹس۔</li>
+<li>VAPID پرائیویٹ کلید <code>backend/data/vapid.json</code> میں رہتی ہے (git-ignored)۔</li></ul>
+
+<h2>9. مسائل اور حل</h2>
+<table><tr><th>مسئلہ</th><th>حل</th></tr>
+<tr><td>node:sqlite ایرر</td><td>Node.js 24+ انسٹال کریں</td></tr><tr><td>پل پر DIRECT</td><td>بیک اینڈ بند ہے — شروع کریں</td></tr>
+<tr><td>پورٹ مصروف</td><td><code>PORT</code> بدلیں یا پرانا پراسیس بند کریں</td></tr><tr><td>پُش الرٹس نہیں آتے</td><td>بیک اینڈ چلائیں اور الرٹس میں Web Push آن کریں</td></tr>
+<tr><td>Binance بلاک</td><td>خودکار طور پر Vision/Bybit/OKX پر چلا جاتا ہے</td></tr></table>
+
+<h2>10. اصطلاحات</h2>
+<table><tr><th>لفظ</th><th>مطلب</th></tr>
+<tr><td>RSI</td><td>رفتار 0–100؛ &lt;30 اوور سولڈ، &gt;70 اوور باٹ</td></tr><tr><td>MACD</td><td>دو EMA سے ٹرینڈ/رفتار</td></tr>
+<tr><td>ATR%</td><td>کینڈل کی اوسط رینج قیمت کے فیصد میں (اتار چڑھاؤ)</td></tr><tr><td>Funding rate</td><td>پرپیچوئلز پر لانگ اور شارٹ کے درمیان باقاعدہ ادائیگی</td></tr>
+<tr><td>Open Interest</td><td>کھلے فیوچرز کنٹریکٹس کا کل</td></tr><tr><td>Liquidation</td><td>مارجن ختم ہونے پر پوزیشن زبردستی بند</td></tr>
+<tr><td>ROE</td><td>مارجن پر منافع</td></tr><tr><td>Spread</td><td>بیسٹ ایسک منفی بیسٹ بڈ</td></tr>
+<tr><td>Confluence</td><td>کئی انڈیکیٹرز/ٹائم فریمز کا ایک رائے ہونا</td></tr><tr><td>VAPID</td><td>مفت Web Push کے لیے معیاری کلیدیں</td></tr></table>
+
+<h2>11. مکمل مراحل</h2>
+<table><tr><th>مرحلہ</th><th>کیا بنا</th></tr>
+<tr><td>0</td><td>اسپیک، آڈٹ، صفائی</td></tr><tr><td>1 + B1</td><td>ملٹی پروائیڈر اسٹریم ہب، تصدیق شدہ TA انجن، گیٹ وے</td></tr>
+<tr><td>2A/2B</td><td>پرو چارٹنگ ورک اسپیس</td></tr><tr><td>3 + B2</td><td>آرڈر بک، لارج ٹریڈز، فیوچرز انٹیل</td></tr>
+<tr><td>4 + B3</td><td>پیپر ٹریڈنگ، SQLite/IndexedDB، پورٹ فولیو</td></tr>
+<tr><td>5 + B4 + 7.1</td><td>ہیٹ میپ، اسکرینر، کنفلوئنس، الرٹس، پیلیٹ، شیئر کارڈز</td></tr>
+<tr><td>6 + B5</td><td>ڈاکر/Nginx سنگل اوریجن، سیکیورٹی، تصدیق (22/22 ٹیسٹ)</td></tr>
+<tr><td>7.2</td><td>اختیاری DexScreener لک اپ — ابھی نہیں بنا</td></tr></table>
+</body></html>

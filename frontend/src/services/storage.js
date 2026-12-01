@@ -1413,8 +1413,22 @@ export class BackendSyncDriver {
     const openOrders = (raw?.openOrders || [])
       .map(normalizeOrder)
       .filter(Boolean);
+
+    // Backend SQLite stores post-margin available cash in wallet.balanceUsdt,
+    // whereas computeLivePortfolioSummary expects pre-margin total cash (available + locked margin).
+    const backendAvail = Number(
+      raw?.wallet?.availableBalanceUsdt ?? raw?.availableBalance ?? raw?.wallet?.balanceUsdt ?? DEFAULT_INITIAL_BALANCE
+    );
+    const backendUsed = Number(
+      raw?.wallet?.usedMarginUsdt ?? raw?.usedMargin ?? 0
+    );
+    const normalizedRawWallet = {
+      ...(raw?.wallet || {}),
+      balanceUsdt: Number((backendAvail + backendUsed).toFixed(6)),
+    };
+
     const computed = computeLivePortfolioSummary(
-      raw?.wallet || {},
+      normalizedRawWallet,
       openPositions,
       openOrders,
       tickersMap
@@ -1422,14 +1436,7 @@ export class BackendSyncDriver {
     return {
       mode: raw?.mode || 'backend',
       simulator: true,
-      wallet: {
-        ...computed.wallet,
-        // Preserve backend values if tickersMap hasn't populated yet
-        usedMarginUsdt: Number(raw?.wallet?.usedMarginUsdt ?? computed.wallet.usedMarginUsdt),
-        availableBalanceUsdt: Number(
-          raw?.wallet?.availableBalanceUsdt ?? computed.wallet.availableBalanceUsdt
-        ),
-      },
+      wallet: computed.wallet,
       openPositions: computed.openPositions,
       openOrders: computed.openOrders,
     };
@@ -1647,7 +1654,11 @@ export class BackendSyncDriver {
     const res = await backendRequest('/api/v1/sync/import-local', {
       method: 'POST',
       body: {
-        wallet: bundle.wallet,
+        wallet: {
+          ...bundle.wallet,
+          // Backend SQLite wallets.balance_usdt stores available (unlocked) balance
+          balanceUsdt: Number(bundle.wallet.availableBalanceUsdt ?? bundle.wallet.balanceUsdt ?? DEFAULT_INITIAL_BALANCE),
+        },
         openPositions: bundle.openPositions,
         openOrders: bundle.openOrders,
         trades: bundle.trades,

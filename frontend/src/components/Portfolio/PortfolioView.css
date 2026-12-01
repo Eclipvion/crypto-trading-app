@@ -21,6 +21,19 @@
     #08090d;
 }
 
+/* Prevent flex children inside scrolling workspace from ever shrinking or overlapping */
+.portfolio-workspace > * {
+  flex-shrink: 0;
+}
+
+.wallet-action-drawer {
+  position: relative;
+  z-index: 4;
+  border: 1px solid rgba(0, 229, 255, 0.38) !important;
+  background: linear-gradient(135deg, rgba(16, 24, 40, 0.98) 0%, rgba(10, 14, 24, 0.98) 100%) !important;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.6), 0 0 18px rgba(0, 229, 255, 0.1) !important;
+}
+
 .portfolio-glass-card {
   background: rgba(16, 20, 31, 0.88);
   border: 1px solid rgba(255, 255, 255, 0.06);

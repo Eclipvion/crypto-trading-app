@@ -1038,6 +1038,7 @@ function App() {
                     availableCoins={availableCoins}
                     onCoinSelect={handleSelectCoinChange}
                     onCoinSelChange={setCoinSel}
+                    onOpenChart={() => setViewMode('analysis')}
                   />
                 </Box>
               )}

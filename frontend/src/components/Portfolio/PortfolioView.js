@@ -16,7 +16,6 @@ import {
   TableBody,
   TableRow,
   TableCell,
-  Collapse,
   Alert,
   Tooltip,
   IconButton,
@@ -378,6 +377,7 @@ function PortfolioView({
   availableCoins: propCoins,
   onCoinSelect,
   onCoinSelChange,
+  onOpenChart,
 }) {
   const { tickersMap, availableCoins: streamCoins, activeProvider } = useMarketStream();
   const {
@@ -1105,9 +1105,9 @@ function PortfolioView({
         </Box>
       </Box>
 
-      {/* Collapsible Wallet Action Drawer (Reset / Top Up / Fee Schedule) */}
-      <Collapse in={Boolean(activeControlPanel)} unmountOnExit>
-        <Box className="portfolio-glass-card" sx={{ p: 2 }}>
+      {/* Highlighted Wallet Action Drawer (Reset / Top Up / Fee Schedule) */}
+      {Boolean(activeControlPanel) && (
+        <Box className="portfolio-glass-card wallet-action-drawer" sx={{ p: { xs: 2, sm: 2.5 } }}>
           {walletActionError && (
             <Alert severity="error" sx={{ mb: 1.5 }} onClose={() => setWalletActionError('')}>
               {walletActionError}
@@ -1124,8 +1124,8 @@ function PortfolioView({
                 gap: 2,
               }}
             >
-              <Box>
-                <Typography sx={{ fontWeight: 700, fontSize: '0.9rem', color: '#ffab00' }}>
+              <Box sx={{ minWidth: 220, flex: 1 }}>
+                <Typography sx={{ fontWeight: 800, fontSize: '0.95rem', color: '#ffab00' }}>
                   Reset Paper Simulator Wallet &amp; Clear Demo Journal?
                 </Typography>
                 <Typography variant="caption" color="text.secondary">
@@ -1133,6 +1133,19 @@ function PortfolioView({
                 </Typography>
               </Box>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                {[1000, 5000, 10000, 50000].map((amt) => (
+                  <Chip
+                    key={`rst_${amt}`}
+                    label={`$${amt.toLocaleString()}`}
+                    clickable
+                    onClick={() => setResetAmountInput(String(amt))}
+                    sx={{
+                      borderColor:
+                        Number(resetAmountInput) === amt ? '#ffab00' : 'rgba(255,255,255,0.12)',
+                      color: Number(resetAmountInput) === amt ? '#ffab00' : 'text.secondary',
+                    }}
+                  />
+                ))}
                 <TextField
                   size="small"
                   label="Starting Balance (USDT)"
@@ -1149,7 +1162,7 @@ function PortfolioView({
                   Confirm Reset
                 </Button>
                 <Button variant="outlined" onClick={() => setActiveControlPanel(null)}>
-                  Cancel
+                  Close
                 </Button>
               </Box>
             </Box>
@@ -1165,9 +1178,9 @@ function PortfolioView({
                 gap: 2,
               }}
             >
-              <Box>
-                <Typography sx={{ fontWeight: 700, fontSize: '0.9rem', color: '#00e5ff' }}>
-                  Add Virtual USDT Funds
+              <Box sx={{ minWidth: 220, flex: 1 }}>
+                <Typography sx={{ fontWeight: 800, fontSize: '0.95rem', color: '#00e5ff' }}>
+                  Add Virtual USDT Funds (+ Top Up)
                 </Typography>
                 <Typography variant="caption" color="text.secondary">
                   Instantly deposit additional demo USDT into your Paper Trading Simulator balance.
@@ -1182,8 +1195,12 @@ function PortfolioView({
                     onClick={() => setTopUpAmountInput(String(amt))}
                     sx={{
                       borderColor:
-                        Number(topUpAmountInput) === amt ? '#00e5ff' : 'rgba(255,255,255,0.1)',
+                        Number(topUpAmountInput) === amt ? '#00e5ff' : 'rgba(255,255,255,0.12)',
                       color: Number(topUpAmountInput) === amt ? '#00e5ff' : 'text.secondary',
+                      bgcolor:
+                        Number(topUpAmountInput) === amt
+                          ? 'rgba(0, 229, 255, 0.14)'
+                          : 'rgba(255, 255, 255, 0.03)',
                     }}
                   />
                 ))}
@@ -1192,14 +1209,17 @@ function PortfolioView({
                   label="Top-Up USDT"
                   value={topUpAmountInput}
                   onChange={(e) => setTopUpAmountInput(e.target.value.replace(/[^0-9.]/g, ''))}
-                  sx={{ width: { xs: '100%', sm: 140 } }}
+                  sx={{ width: { xs: '100%', sm: 150 } }}
                 />
                 <Button
                   variant="contained"
                   disabled={walletActionBusy}
                   onClick={handleConfirmTopUp}
                 >
-                  Add Funds
+                  + Add Funds
+                </Button>
+                <Button variant="outlined" onClick={() => setActiveControlPanel(null)}>
+                  Close
                 </Button>
               </Box>
             </Box>
@@ -1217,11 +1237,11 @@ function PortfolioView({
                 }}
               >
                 <Box>
-                  <Typography sx={{ fontWeight: 700, fontSize: '0.9rem', color: '#00e5ff' }}>
+                  <Typography sx={{ fontWeight: 800, fontSize: '0.95rem', color: '#00e5ff' }}>
                     Simulated Exchange Fee Schedule
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
-                    Trading fees (Spot / Futures Maker / Futures Taker) are deducted on every simulated fill. Perpetual 8h funding rate intervals are not simulated in paper mode.
+                    Trading fees (Spot / Futures Maker / Futures Taker) are deducted on every simulated fill.
                   </Typography>
                 </Box>
                 <Button
@@ -1269,7 +1289,7 @@ function PortfolioView({
             </Box>
           )}
         </Box>
-      </Collapse>
+      )}
 
       {/* ── 2. WALLET SUMMARY KPI CARDS ── */}
       <Box className="portfolio-kpi-grid">
@@ -1790,6 +1810,54 @@ function PortfolioView({
                 </Typography>
               </Box>
             )}
+            {tpInput && Number(tpInput) > 0 && effectivePrice > 0 && orderPreview.cleanQty > 0 && (
+              <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
+                <Typography variant="caption" sx={{ color: '#00e676', fontWeight: 700 }}>
+                  Target TP ({formatSmartPrice(Number(tpInput))}):
+                </Typography>
+                <Typography
+                  variant="caption"
+                  className="portfolio-mono"
+                  sx={{ fontWeight: 800, color: '#00e676' }}
+                >
+                  {(() => {
+                    const tpPnl =
+                      (side === 'long'
+                        ? Number(tpInput) - effectivePrice
+                        : effectivePrice - Number(tpInput)) * orderPreview.cleanQty;
+                    const tpRoe =
+                      orderPreview.marginReq > 0 ? (tpPnl / orderPreview.marginReq) * 100 : 0;
+                    return `${tpPnl >= 0 ? '+' : ''}${formatUsd(tpPnl)} (${
+                      tpRoe >= 0 ? '+' : ''
+                    }${tpRoe.toFixed(1)}%)`;
+                  })()}
+                </Typography>
+              </Box>
+            )}
+            {slInput && Number(slInput) > 0 && effectivePrice > 0 && orderPreview.cleanQty > 0 && (
+              <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
+                <Typography variant="caption" sx={{ color: '#ff3d00', fontWeight: 700 }}>
+                  Stop SL ({formatSmartPrice(Number(slInput))}):
+                </Typography>
+                <Typography
+                  variant="caption"
+                  className="portfolio-mono"
+                  sx={{ fontWeight: 800, color: '#ff3d00' }}
+                >
+                  {(() => {
+                    const slPnl =
+                      (side === 'long'
+                        ? Number(slInput) - effectivePrice
+                        : effectivePrice - Number(slInput)) * orderPreview.cleanQty;
+                    const slRoe =
+                      orderPreview.marginReq > 0 ? (slPnl / orderPreview.marginReq) * 100 : 0;
+                    return `${slPnl >= 0 ? '+' : ''}${formatUsd(slPnl)} (${
+                      slRoe >= 0 ? '+' : ''
+                    }${slRoe.toFixed(1)}%)`;
+                  })()}
+                </Typography>
+              </Box>
+            )}
             <Typography
               variant="caption"
               sx={{
@@ -1881,16 +1949,13 @@ function PortfolioView({
                   <Table size="small">
                     <TableHead>
                       <TableRow>
-                        <TableCell>Pair</TableCell>
-                        <TableCell>Side / Lev</TableCell>
-                        <TableCell align="right">Entry</TableCell>
-                        <TableCell align="right">Live Mark</TableCell>
-                        <TableCell align="right">Qty</TableCell>
-                        <TableCell align="right">Margin</TableCell>
+                        <TableCell>Pair / Side</TableCell>
+                        <TableCell align="right">Entry / Live Mark</TableCell>
+                        <TableCell align="right">Qty / Margin</TableCell>
                         <TableCell align="right">Liq. Price</TableCell>
-                        <TableCell align="right">Unrealized PnL</TableCell>
-                        <TableCell>TP / SL</TableCell>
-                        <TableCell align="right">Close Position</TableCell>
+                        <TableCell align="right">Live uPnL (ROE%)</TableCell>
+                        <TableCell>Take Profit / Stop Loss (Live)</TableCell>
+                        <TableCell align="right">Actions</TableCell>
                       </TableRow>
                     </TableHead>
                     <TableBody>
@@ -1898,58 +1963,122 @@ function PortfolioView({
                         const isPosPnl = pos.unrealizedPnlUsdt >= 0;
                         const isEditing = editingPosId === pos.id;
                         const isBusy = busyPositionId === pos.id;
+                        const hasTpOrSl = Boolean(pos.tpPrice || pos.slPrice);
+                        const tpDistPct =
+                          pos.tpPrice && pos.markPrice > 0
+                            ? ((pos.tpPrice - pos.markPrice) / pos.markPrice) * 100
+                            : null;
+                        const slDistPct =
+                          pos.slPrice && pos.markPrice > 0
+                            ? ((pos.slPrice - pos.markPrice) / pos.markPrice) * 100
+                            : null;
+                        const posCoinFilters = coinsBySymbol.get(pos.symbol) || {
+                          tickSize: '0.00000001',
+                        };
                         return (
                           <React.Fragment key={pos.id}>
                             <TableRow hover>
-                              <TableCell
-                                sx={{ fontWeight: 800, cursor: 'pointer', color: '#00e5ff', whiteSpace: 'nowrap' }}
-                                onClick={() => {
-                                  const found = coins.find((c) => c.symbol === pos.symbol);
-                                  if (found && onCoinSelect) {
-                                    onCoinSelect(found);
-                                    if (onCoinSelChange) onCoinSelChange(found.baseAsset);
-                                  }
-                                }}
-                              >
-                                {pos.symbol.replace(/USDT$/, '')}/USDT
-                              </TableCell>
                               <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                                <Chip
-                                  size="small"
-                                  label={`${pos.side.toUpperCase()} ${
-                                    pos.marketType === 'spot' ? 'SPOT' : `${pos.leverage}x`
-                                  }`}
-                                  sx={{
-                                    height: 21,
-                                    fontSize: '0.66rem',
-                                    fontWeight: 800,
-                                    color: pos.side === 'long' ? '#00e676' : '#ff3d00',
-                                    bgcolor:
-                                      pos.side === 'long'
-                                        ? 'rgba(0,230,118,0.1)'
-                                        : 'rgba(255,61,0,0.1)',
-                                    borderColor:
-                                      pos.side === 'long'
-                                        ? 'rgba(0,230,118,0.3)'
-                                        : 'rgba(255,61,0,0.3)',
-                                  }}
-                                />
+                                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.4 }}>
+                                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.6 }}>
+                                    <Typography
+                                      component="span"
+                                      sx={{
+                                        fontWeight: 800,
+                                        fontSize: '0.84rem',
+                                        cursor: 'pointer',
+                                        color: '#00e5ff',
+                                      }}
+                                      onClick={() => {
+                                        const found = coins.find((c) => c.symbol === pos.symbol);
+                                        if (found && onCoinSelect) {
+                                          onCoinSelect(found);
+                                          if (onCoinSelChange) onCoinSelChange(found.baseAsset);
+                                        }
+                                      }}
+                                    >
+                                      {pos.symbol.replace(/USDT$/, '')}/USDT
+                                    </Typography>
+                                    {onOpenChart && (
+                                      <Tooltip title="View Live Entry / TP / SL Lines on Real-Time Chart">
+                                        <Chip
+                                          size="small"
+                                          icon={
+                                            <ShowChartIcon
+                                              sx={{ fontSize: '12px !important', color: '#00e5ff !important' }}
+                                            />
+                                          }
+                                          label="Chart"
+                                          clickable
+                                          onClick={() => {
+                                            const found = coins.find((c) => c.symbol === pos.symbol) || {
+                                              symbol: pos.symbol,
+                                              baseAsset: pos.symbol.replace(/USDT$/, ''),
+                                              quoteAsset: 'USDT',
+                                            };
+                                            if (onCoinSelect) onCoinSelect(found);
+                                            if (onCoinSelChange) onCoinSelChange(found.baseAsset);
+                                            onOpenChart();
+                                          }}
+                                          sx={{
+                                            height: 19,
+                                            fontSize: '0.6rem',
+                                            fontWeight: 700,
+                                            color: '#00e5ff',
+                                            bgcolor: 'rgba(0,229,255,0.08)',
+                                            borderColor: 'rgba(0,229,255,0.3)',
+                                          }}
+                                        />
+                                      </Tooltip>
+                                    )}
+                                  </Box>
+                                  <Box>
+                                    <Chip
+                                      size="small"
+                                      label={`${pos.side.toUpperCase()} ${
+                                        pos.marketType === 'spot' ? 'SPOT' : `${pos.leverage}x`
+                                      }`}
+                                      sx={{
+                                        height: 20,
+                                        fontSize: '0.64rem',
+                                        fontWeight: 800,
+                                        color: pos.side === 'long' ? '#00e676' : '#ff3d00',
+                                        bgcolor:
+                                          pos.side === 'long'
+                                            ? 'rgba(0,230,118,0.1)'
+                                            : 'rgba(255,61,0,0.1)',
+                                        borderColor:
+                                          pos.side === 'long'
+                                            ? 'rgba(0,230,118,0.3)'
+                                            : 'rgba(255,61,0,0.3)',
+                                      }}
+                                    />
+                                  </Box>
+                                </Box>
                               </TableCell>
+
                               <TableCell align="right" className="portfolio-mono" sx={{ whiteSpace: 'nowrap' }}>
-                                {formatSmartPrice(pos.entryPrice)}
+                                <Box sx={{ fontSize: '0.74rem', color: 'text.secondary' }}>
+                                  In: {formatSmartPrice(pos.entryPrice)}
+                                </Box>
+                                <Box sx={{ fontSize: '0.82rem', fontWeight: 800, color: '#f8fafc' }}>
+                                  Mark: {formatSmartPrice(pos.markPrice)}
+                                </Box>
                               </TableCell>
-                              <TableCell align="right" className="portfolio-mono" sx={{ whiteSpace: 'nowrap', fontWeight: 700 }}>
-                                {formatSmartPrice(pos.markPrice)}
-                              </TableCell>
+
                               <TableCell align="right" className="portfolio-mono" sx={{ whiteSpace: 'nowrap' }}>
-                                {formatQty(pos.quantity)}
+                                <Box sx={{ fontSize: '0.8rem', fontWeight: 700 }}>
+                                  {formatQty(pos.quantity)}
+                                </Box>
+                                <Box sx={{ fontSize: '0.7rem', color: 'text.secondary' }}>
+                                  {formatUsd(pos.marginUsdt)}
+                                </Box>
                               </TableCell>
-                              <TableCell align="right" className="portfolio-mono" sx={{ whiteSpace: 'nowrap' }}>
-                                {formatUsd(pos.marginUsdt)}
-                              </TableCell>
+
                               <TableCell align="right" className="portfolio-mono" sx={{ whiteSpace: 'nowrap', color: '#ffab00' }}>
                                 {pos.liquidationPrice ? formatSmartPrice(pos.liquidationPrice) : '—'}
                               </TableCell>
+
                               <TableCell
                                 align="right"
                                 className="portfolio-mono"
@@ -1959,32 +2088,76 @@ function PortfolioView({
                                   color: isPosPnl ? '#00e676' : '#ff3d00',
                                 }}
                               >
-                                {isPosPnl ? '+' : ''}
-                                {formatUsd(pos.unrealizedPnlUsdt)} ({isPosPnl ? '+' : ''}
-                                {pos.roePct.toFixed(2)}%)
-                              </TableCell>
-                              <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                                  <Box sx={{ fontSize: '0.68rem' }} className="portfolio-mono">
-                                    <span style={{ color: '#00e676' }}>
-                                      TP: {pos.tpPrice ? formatSmartPrice(pos.tpPrice) : '—'}
-                                    </span>
-                                    <br />
-                                    <span style={{ color: '#ff3d00' }}>
-                                      SL: {pos.slPrice ? formatSmartPrice(pos.slPrice) : '—'}
-                                    </span>
-                                  </Box>
-                                  <Tooltip title="Edit Take Profit / Stop Loss">
-                                    <IconButton
-                                      size="small"
-                                      onClick={() => (isEditing ? setEditingPosId(null) : startEditTpSl(pos))}
-                                      sx={{ color: '#00e5ff', p: 0.4 }}
-                                    >
-                                      <EditIcon sx={{ fontSize: 15 }} />
-                                    </IconButton>
-                                  </Tooltip>
+                                <Box sx={{ fontSize: '0.84rem' }}>
+                                  {isPosPnl ? '+' : ''}
+                                  {formatUsd(pos.unrealizedPnlUsdt)}
+                                </Box>
+                                <Box sx={{ fontSize: '0.72rem' }}>
+                                  ({isPosPnl ? '+' : ''}
+                                  {pos.roePct.toFixed(2)}%)
                                 </Box>
                               </TableCell>
+
+                              <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                                  {hasTpOrSl ? (
+                                    <Box sx={{ fontSize: '0.72rem', lineHeight: 1.45 }} className="portfolio-mono">
+                                      <Box sx={{ color: pos.tpPrice ? '#00e676' : 'text.secondary', fontWeight: 700 }}>
+                                        TP: {pos.tpPrice ? formatSmartPrice(pos.tpPrice) : 'Not set'}
+                                        {tpDistPct !== null && (
+                                          <span style={{ opacity: 0.8, marginLeft: 4 }}>
+                                            ({tpDistPct >= 0 ? '+' : ''}
+                                            {tpDistPct.toFixed(2)}%)
+                                          </span>
+                                        )}
+                                      </Box>
+                                      <Box sx={{ color: pos.slPrice ? '#ff5252' : 'text.secondary', fontWeight: 700 }}>
+                                        SL: {pos.slPrice ? formatSmartPrice(pos.slPrice) : 'Not set'}
+                                        {slDistPct !== null && (
+                                          <span style={{ opacity: 0.8, marginLeft: 4 }}>
+                                            ({slDistPct >= 0 ? '+' : ''}
+                                            {slDistPct.toFixed(2)}%)
+                                          </span>
+                                        )}
+                                      </Box>
+                                    </Box>
+                                  ) : (
+                                    <Button
+                                      size="small"
+                                      variant="outlined"
+                                      startIcon={<EditIcon sx={{ fontSize: 13 }} />}
+                                      onClick={() => (isEditing ? setEditingPosId(null) : startEditTpSl(pos))}
+                                      sx={{
+                                        py: 0.3,
+                                        px: 1,
+                                        fontSize: '0.68rem',
+                                        borderColor: 'rgba(0, 229, 255, 0.38)',
+                                        color: '#00e5ff',
+                                      }}
+                                    >
+                                      + Set TP / SL
+                                    </Button>
+                                  )}
+
+                                  {hasTpOrSl && (
+                                    <Tooltip title="Edit Take Profit / Stop Loss">
+                                      <IconButton
+                                        size="small"
+                                        onClick={() => (isEditing ? setEditingPosId(null) : startEditTpSl(pos))}
+                                        sx={{
+                                          color: '#00e5ff',
+                                          p: 0.45,
+                                          border: '1px solid rgba(0,229,255,0.25)',
+                                          borderRadius: '6px',
+                                        }}
+                                      >
+                                        <EditIcon sx={{ fontSize: 14 }} />
+                                      </IconButton>
+                                    </Tooltip>
+                                  )}
+                                </Box>
+                              </TableCell>
+
                               <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                                 <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
                                   <Tooltip title="Download Shareable Paper Position PNG Card">
@@ -2032,7 +2205,7 @@ function PortfolioView({
                                       color={btn.frac === 1 ? 'secondary' : 'primary'}
                                       disabled={isBusy}
                                       onClick={() => handleCloseSlice(pos.id, btn.frac)}
-                                      sx={{ minWidth: 42, px: 0.8, py: 0.25, fontSize: '0.68rem' }}
+                                      sx={{ minWidth: 40, px: 0.75, py: 0.25, fontSize: '0.68rem' }}
                                     >
                                       {btn.label}
                                     </Button>
@@ -2041,55 +2214,117 @@ function PortfolioView({
                               </TableCell>
                             </TableRow>
 
-                            {/* Inline TP / SL Edit Row */}
+                            {/* Inline TP / SL Edit Row with Real-Time Presets */}
                             {isEditing && (
-                              <TableRow sx={{ bgcolor: 'rgba(0, 229, 255, 0.04)' }}>
-                                <TableCell colSpan={10}>
+                              <TableRow sx={{ bgcolor: 'rgba(0, 229, 255, 0.05)' }}>
+                                <TableCell colSpan={7}>
                                   <Box
                                     sx={{
                                       display: 'flex',
-                                      flexWrap: 'wrap',
-                                      alignItems: 'center',
-                                      gap: 1.25,
-                                      py: 0.5,
+                                      flexDirection: 'column',
+                                      gap: 1,
+                                      py: 0.75,
                                     }}
                                   >
-                                    <Typography variant="caption" sx={{ fontWeight: 700, color: '#00e5ff' }}>
-                                      Edit TP / SL for {pos.symbol} ({pos.side.toUpperCase()}):
-                                    </Typography>
-                                    <TextField
-                                      size="small"
-                                      label="Take Profit ($)"
-                                      placeholder="Leave blank to clear"
-                                      value={editTpVal}
-                                      onChange={(e) => setEditTpVal(e.target.value.replace(/[^0-9.]/g, ''))}
-                                      sx={{ width: { xs: '100%', sm: 165 } }}
-                                    />
-                                    <TextField
-                                      size="small"
-                                      label="Stop Loss ($)"
-                                      placeholder="Leave blank to clear"
-                                      value={editSlVal}
-                                      onChange={(e) => setEditSlVal(e.target.value.replace(/[^0-9.]/g, ''))}
-                                      sx={{ width: { xs: '100%', sm: 165 } }}
-                                    />
-                                    <Button
-                                      size="small"
-                                      variant="contained"
-                                      startIcon={<CheckIcon sx={{ fontSize: 15 }} />}
-                                      disabled={isBusy}
-                                      onClick={() => saveEditTpSl(pos.id)}
+                                    <Box
+                                      sx={{
+                                        display: 'flex',
+                                        flexWrap: 'wrap',
+                                        alignItems: 'center',
+                                        justifyContent: 'space-between',
+                                        gap: 1,
+                                      }}
                                     >
-                                      Save TP/SL
-                                    </Button>
-                                    <Button
-                                      size="small"
-                                      variant="outlined"
-                                      startIcon={<CloseIcon sx={{ fontSize: 15 }} />}
-                                      onClick={() => setEditingPosId(null)}
+                                      <Typography variant="caption" sx={{ fontWeight: 800, color: '#00e5ff' }}>
+                                        Set Real-Time Auto TP / SL for {pos.symbol} ({pos.side.toUpperCase()} @ Entry{' '}
+                                        {formatSmartPrice(pos.entryPrice)} | Live Mark {formatSmartPrice(pos.markPrice)}):
+                                      </Typography>
+                                      <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
+                                        {[2, 5, 10].map((g) => (
+                                          <Chip
+                                            key={`pos_tp_${g}`}
+                                            size="small"
+                                            label={`TP +${g}%`}
+                                            clickable
+                                            onClick={() => {
+                                              const base = pos.markPrice || pos.entryPrice;
+                                              const target =
+                                                pos.side === 'long' ? base * (1 + g / 100) : base * (1 - g / 100);
+                                              setEditTpVal(String(roundPrice(target, posCoinFilters.tickSize)));
+                                            }}
+                                            sx={{
+                                              height: 21,
+                                              fontSize: '0.64rem',
+                                              color: '#00e676',
+                                              borderColor: 'rgba(0,230,118,0.35)',
+                                            }}
+                                          />
+                                        ))}
+                                        {[1, 2, 5].map((l) => (
+                                          <Chip
+                                            key={`pos_sl_${l}`}
+                                            size="small"
+                                            label={`SL -${l}%`}
+                                            clickable
+                                            onClick={() => {
+                                              const base = pos.markPrice || pos.entryPrice;
+                                              const stop =
+                                                pos.side === 'long' ? base * (1 - l / 100) : base * (1 + l / 100);
+                                              setEditSlVal(String(roundPrice(stop, posCoinFilters.tickSize)));
+                                            }}
+                                            sx={{
+                                              height: 21,
+                                              fontSize: '0.64rem',
+                                              color: '#ff5252',
+                                              borderColor: 'rgba(255,82,82,0.35)',
+                                            }}
+                                          />
+                                        ))}
+                                      </Box>
+                                    </Box>
+
+                                    <Box
+                                      sx={{
+                                        display: 'flex',
+                                        flexWrap: 'wrap',
+                                        alignItems: 'center',
+                                        gap: 1.25,
+                                      }}
                                     >
-                                      Cancel
-                                    </Button>
+                                      <TextField
+                                        size="small"
+                                        label="Take Profit ($)"
+                                        placeholder="Leave blank to clear"
+                                        value={editTpVal}
+                                        onChange={(e) => setEditTpVal(e.target.value.replace(/[^0-9.]/g, ''))}
+                                        sx={{ width: { xs: '100%', sm: 175 } }}
+                                      />
+                                      <TextField
+                                        size="small"
+                                        label="Stop Loss ($)"
+                                        placeholder="Leave blank to clear"
+                                        value={editSlVal}
+                                        onChange={(e) => setEditSlVal(e.target.value.replace(/[^0-9.]/g, ''))}
+                                        sx={{ width: { xs: '100%', sm: 175 } }}
+                                      />
+                                      <Button
+                                        size="small"
+                                        variant="contained"
+                                        startIcon={<CheckIcon sx={{ fontSize: 15 }} />}
+                                        disabled={isBusy}
+                                        onClick={() => saveEditTpSl(pos.id)}
+                                      >
+                                        Save Live TP/SL
+                                      </Button>
+                                      <Button
+                                        size="small"
+                                        variant="outlined"
+                                        startIcon={<CloseIcon sx={{ fontSize: 15 }} />}
+                                        onClick={() => setEditingPosId(null)}
+                                      >
+                                        Cancel
+                                      </Button>
+                                    </Box>
                                   </Box>
                                 </TableCell>
                               </TableRow>

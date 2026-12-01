@@ -17,6 +17,7 @@ import ViewColumnIcon from '@mui/icons-material/ViewColumn';
 import CropSquareIcon from '@mui/icons-material/CropSquare';
 
 import MultiChartGrid from './MultiChartGrid';
+import { usePaperTrading } from '../../context/PaperTradingContext';
 import { calcHeikinAshi } from '../../utils/taEngine';
 import {
   NEON_GREEN,
@@ -132,7 +133,18 @@ const TechnicalTab = ({
   const [showRsiPane, setShowRsiPane] = useState(true);
   const [showMacdPane, setShowMacdPane] = useState(false);
   const [pickMode, setPickMode] = useState(null); // null | 'entry' | 'tp' | 'sl'
+  const [posPickTarget, setPosPickTarget] = useState(null); // null | { posId, field: 'tp'|'sl', tpPrice, slPrice }
   const [isFullscreen, setIsFullscreen] = useState(false);
+
+  const { openPositions, updatePositionTpSl } = usePaperTrading();
+  const activeChartSymbol = useMemo(
+    () => String(coin?.symbol || `${coinName || 'BTC'}USDT`).toUpperCase(),
+    [coin?.symbol, coinName]
+  );
+  const symbolPositions = useMemo(
+    () => (openPositions || []).filter((p) => p.symbol === activeChartSymbol),
+    [openPositions, activeChartSymbol]
+  );
 
   // DOM & Lightweight Charts instance refs
   const workspaceCardRef = useRef(null);
@@ -153,9 +165,12 @@ const TechnicalTab = ({
   const overlaysRef = useRef(overlays);
   const coinNameRef = useRef(coinName);
   const pickModeRef = useRef(pickMode);
+  const posPickTargetRef = useRef(posPickTarget);
+  const updatePositionTpSlRef = useRef(updatePositionTpSl);
   const isFirstLoadRef = useRef(true);
 
   const tradeLinesRef = useRef([]);
+  const positionLinesRef = useRef([]);
   const fibPriceLinesRef = useRef([]);
   const pivotPriceLinesRef = useRef([]);
 
@@ -177,6 +192,14 @@ const TechnicalTab = ({
       setCalcStopLossPrice,
     };
   }, [setCalcEntryPrice, setCalcExitPrice, setCalcStopLossPrice]);
+
+  useEffect(() => {
+    posPickTargetRef.current = posPickTarget;
+  }, [posPickTarget]);
+
+  useEffect(() => {
+    updatePositionTpSlRef.current = updatePositionTpSl;
+  }, [updatePositionTpSl]);
 
   useEffect(() => {
     klineDataRef.current = klineData;
@@ -211,6 +234,10 @@ const TechnicalTab = ({
     };
     const onKeyDown = (e) => {
       if (e.key === 'Escape') {
+        if (posPickTargetRef.current) {
+          setPosPickTarget(null);
+          return;
+        }
         if (pickModeRef.current) {
           setPickMode(null);
           return;
@@ -664,6 +691,7 @@ const TechnicalTab = ({
       volumeSeries,
     };
     tradeLinesRef.current = [];
+    positionLinesRef.current = [];
     fibPriceLinesRef.current = [];
     pivotPriceLinesRef.current = [];
 
@@ -675,16 +703,31 @@ const TechnicalTab = ({
       syncCrosshairFrom('main', param);
     });
 
-    // Interactive "Set on Chart" Click-to-Pick handler
+    // Interactive "Set on Chart" Click-to-Pick handler (Calculator lines + Live Paper Position TP/SL)
     chart.subscribeClick((param) => {
+      if (!param?.point || !chartRef.current?.mainSeries) return;
+      const posTarget = posPickTargetRef.current;
       const mode = pickModeRef.current;
-      if (!mode || !param?.point || !chartRef.current?.mainSeries) return;
+      if (!mode && !posTarget) return;
+
       const rawPrice = chartRef.current.mainSeries.coordinateToPrice(param.point.y);
       if (rawPrice === null || rawPrice === undefined || !Number.isFinite(rawPrice) || rawPrice <= 0) {
         return;
       }
       const formatted = formatPickedPrice(rawPrice);
       if (!formatted) return;
+
+      if (posTarget && updatePositionTpSlRef.current) {
+        const pickedVal = Number(formatted);
+        const nextTp = posTarget.field === 'tp' ? pickedVal : posTarget.tpPrice;
+        const nextSl = posTarget.field === 'sl' ? pickedVal : posTarget.slPrice;
+        updatePositionTpSlRef.current(posTarget.posId, {
+          tpPrice: nextTp,
+          slPrice: nextSl,
+        }).catch(() => {});
+        setPosPickTarget(null);
+        return;
+      }
 
       const {
         setCalcEntryPrice: setEntry,
@@ -1252,6 +1295,84 @@ const TechnicalTab = ({
     seriesType,
     klineData,
   ]);
+
+  // ── 6b. Real-Time Open Paper Position Price Lines (Entry + Live PnL, TP, SL, Liquidation) ──
+  useEffect(() => {
+    const inst = chartRef.current;
+    if (!inst || chartMode !== 'tradingview' || layoutMode !== '1x1') return;
+
+    positionLinesRef.current.forEach((line) => {
+      try {
+        inst.mainSeries.removePriceLine(line);
+      } catch (e) {}
+    });
+    positionLinesRef.current = [];
+
+    if (!Array.isArray(symbolPositions) || symbolPositions.length === 0) return;
+
+    symbolPositions.forEach((pos) => {
+      const entryP = Number(pos.entryPrice);
+      const tpP = Number(pos.tpPrice);
+      const slP = Number(pos.slPrice);
+      const liqP = Number(pos.liquidationPrice);
+      const pnlVal = Number(pos.unrealizedPnlUsdt || 0);
+      const roeVal = Number(pos.roePct || 0);
+      const pnlSign = pnlVal >= 0 ? '+' : '';
+      const levBadge = pos.marketType === 'spot' ? 'SPOT' : `${pos.leverage}x`;
+
+      if (Number.isFinite(entryP) && entryP > 0) {
+        positionLinesRef.current.push(
+          inst.mainSeries.createPriceLine({
+            price: entryP,
+            color: pos.side === 'long' ? '#00e676' : '#ff3d00',
+            lineWidth: 2,
+            lineStyle: 0,
+            axisLabelVisible: true,
+            title: `POS ${pos.side.toUpperCase()} ${levBadge} (${pnlSign}$${pnlVal.toFixed(2)} / ${pnlSign}${roeVal.toFixed(1)}%)`,
+          })
+        );
+      }
+
+      if (Number.isFinite(tpP) && tpP > 0) {
+        positionLinesRef.current.push(
+          inst.mainSeries.createPriceLine({
+            price: tpP,
+            color: '#39ff14',
+            lineWidth: 2,
+            lineStyle: 2,
+            axisLabelVisible: true,
+            title: `POS TP: ${fmtPrice(tpP)}`,
+          })
+        );
+      }
+
+      if (Number.isFinite(slP) && slP > 0) {
+        positionLinesRef.current.push(
+          inst.mainSeries.createPriceLine({
+            price: slP,
+            color: '#ff5252',
+            lineWidth: 2,
+            lineStyle: 2,
+            axisLabelVisible: true,
+            title: `POS SL: ${fmtPrice(slP)}`,
+          })
+        );
+      }
+
+      if (Number.isFinite(liqP) && liqP > 0) {
+        positionLinesRef.current.push(
+          inst.mainSeries.createPriceLine({
+            price: liqP,
+            color: '#ffab00',
+            lineWidth: 1.6,
+            lineStyle: 3,
+            axisLabelVisible: true,
+            title: `POS LIQ: ${fmtPrice(liqP)}`,
+          })
+        );
+      }
+    });
+  }, [symbolPositions, chartMode, layoutMode, seriesType, klineData]);
 
   // ── 7. Real-time Stream Ticker Update onto Open Bar ──
   useEffect(() => {
@@ -2060,7 +2181,7 @@ const TechnicalTab = ({
                   )}
                 </Box>
 
-                {pickMode && (
+                {(pickMode || posPickTarget) && (
                   <Typography
                     sx={{
                       fontSize: '0.65rem',
@@ -2069,12 +2190,171 @@ const TechnicalTab = ({
                       fontFamily: "'Space Grotesk', sans-serif",
                     }}
                   >
-                    Click on chart to place{' '}
-                    {pickMode === 'entry' ? 'ENTRY' : pickMode === 'tp' ? 'TAKE PROFIT' : 'STOP LOSS'}{' '}
-                    (Esc to cancel)
+                    {posPickTarget
+                      ? `Click on chart to save live Position ${
+                          posPickTarget.field === 'tp' ? 'TAKE PROFIT' : 'STOP LOSS'
+                        }`
+                      : `Click on chart to place ${
+                          pickMode === 'entry'
+                            ? 'ENTRY'
+                            : pickMode === 'tp'
+                            ? 'TAKE PROFIT'
+                            : 'STOP LOSS'
+                        } (Esc to cancel)`}
                   </Typography>
                 )}
               </Box>
+
+              {/* Real-Time Active Paper Position Strip (Live Entry / Mark / TP / SL / uPnL) */}
+              {symbolPositions.length > 0 && (
+                <Box
+                  sx={{
+                    mt: 0.75,
+                    p: 0.9,
+                    borderRadius: '8px',
+                    bgcolor: 'rgba(0, 229, 255, 0.06)',
+                    border: '1px solid rgba(0, 229, 255, 0.25)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 0.6,
+                  }}
+                >
+                  {symbolPositions.map((pos) => {
+                    const isPos = (pos.unrealizedPnlUsdt || 0) >= 0;
+                    const pickingTp =
+                      posPickTarget?.posId === pos.id && posPickTarget?.field === 'tp';
+                    const pickingSl =
+                      posPickTarget?.posId === pos.id && posPickTarget?.field === 'sl';
+                    return (
+                      <Box
+                        key={pos.id}
+                        sx={{
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 1,
+                        }}
+                      >
+                        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
+                          <Typography
+                            sx={{
+                              fontSize: '0.68rem',
+                              fontWeight: 800,
+                              fontFamily: "'Space Grotesk', sans-serif",
+                              color: pos.side === 'long' ? NEON_GREEN : NEON_RED,
+                            }}
+                          >
+                            LIVE PAPER {pos.side.toUpperCase()}{' '}
+                            {pos.marketType === 'spot' ? 'SPOT' : `${pos.leverage}x`}
+                          </Typography>
+                          <Typography
+                            sx={{
+                              fontSize: '0.68rem',
+                              fontFamily: "'JetBrains Mono', monospace",
+                              color: '#f8fafc',
+                            }}
+                          >
+                            Entry: <b>${fmtPrice(pos.entryPrice)}</b> • Mark:{' '}
+                            <b>${fmtPrice(pos.markPrice)}</b>
+                          </Typography>
+                          <Typography
+                            sx={{
+                              fontSize: '0.68rem',
+                              fontWeight: 800,
+                              fontFamily: "'JetBrains Mono', monospace",
+                              color: isPos ? NEON_GREEN : NEON_RED,
+                            }}
+                          >
+                            uPnL: {isPos ? '+' : ''}${Number(pos.unrealizedPnlUsdt || 0).toFixed(2)} (
+                            {isPos ? '+' : ''}
+                            {Number(pos.roePct || 0).toFixed(2)}%)
+                          </Typography>
+                          <Typography
+                            sx={{
+                              fontSize: '0.66rem',
+                              fontFamily: "'JetBrains Mono', monospace",
+                              color: pos.tpPrice ? NEON_GREEN : 'text.secondary',
+                            }}
+                          >
+                            TP: <b>{pos.tpPrice ? `$${fmtPrice(pos.tpPrice)}` : 'Not set'}</b>
+                          </Typography>
+                          <Typography
+                            sx={{
+                              fontSize: '0.66rem',
+                              fontFamily: "'JetBrains Mono', monospace",
+                              color: pos.slPrice ? NEON_RED : 'text.secondary',
+                            }}
+                          >
+                            SL: <b>{pos.slPrice ? `$${fmtPrice(pos.slPrice)}` : 'Not set'}</b>
+                          </Typography>
+                        </Box>
+
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.6, flexWrap: 'wrap' }}>
+                          <Box
+                            onClick={() => {
+                              setPickMode(null);
+                              setPosPickTarget(
+                                pickingTp
+                                  ? null
+                                  : {
+                                      posId: pos.id,
+                                      field: 'tp',
+                                      tpPrice: pos.tpPrice,
+                                      slPrice: pos.slPrice,
+                                    }
+                              );
+                            }}
+                            sx={{
+                              px: 0.85,
+                              py: 0.25,
+                              borderRadius: '6px',
+                              cursor: 'pointer',
+                              fontSize: '0.62rem',
+                              fontWeight: 800,
+                              fontFamily: "'Space Grotesk', sans-serif",
+                              color: pickingTp ? '#06090e' : NEON_GREEN,
+                              bgcolor: pickingTp ? NEON_GREEN : 'rgba(57,255,20,0.12)',
+                              border: `1px solid ${NEON_GREEN}77`,
+                            }}
+                          >
+                            {pickingTp ? 'Click Chart for TP…' : 'Set Live TP on Chart'}
+                          </Box>
+                          <Box
+                            onClick={() => {
+                              setPickMode(null);
+                              setPosPickTarget(
+                                pickingSl
+                                  ? null
+                                  : {
+                                      posId: pos.id,
+                                      field: 'sl',
+                                      tpPrice: pos.tpPrice,
+                                      slPrice: pos.slPrice,
+                                    }
+                              );
+                            }}
+                            sx={{
+                              px: 0.85,
+                              py: 0.25,
+                              borderRadius: '6px',
+                              cursor: 'pointer',
+                              fontSize: '0.62rem',
+                              fontWeight: 800,
+                              fontFamily: "'Space Grotesk', sans-serif",
+                              color: pickingSl ? '#06090e' : NEON_RED,
+                              bgcolor: pickingSl ? NEON_RED : 'rgba(255,85,85,0.12)',
+                              border: `1px solid ${NEON_RED}77`,
+                            }}
+                          >
+                            {pickingSl ? 'Click Chart for SL…' : 'Set Live SL on Chart'}
+                          </Box>
+                        </Box>
+                      </Box>
+                    );
+                  })}
+                </Box>
+              )}
             </Box>
           )}
 
