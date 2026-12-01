@@ -1,6 +1,7 @@
 const crypto = require('node:crypto');
 const express = require('express');
 const { PaperTradeError } = require('../services/paperTrade.engine');
+const { normalizeConditionType } = require('../services/alertPush.service');
 const { normalizeSymbol } = require('../providers/providerUtils');
 const { DEFAULT_WALLET } = require('../db/sqlite');
 
@@ -27,7 +28,7 @@ function readPreferencesMap(db) {
   return { preferences, updatedAt: latestUpdatedAt || null };
 }
 
-function createSyncRouter({ sqliteDb, paperTradeEngine }) {
+function createSyncRouter({ sqliteDb, paperTradeEngine, alertPushService = null }) {
   const router = express.Router();
   const db = sqliteDb.db;
 
@@ -104,6 +105,7 @@ function createSyncRouter({ sqliteDb, paperTradeEngine }) {
           openOrders: 0,
           trades: 0,
           equityCurve: 0,
+          alerts: 0,
           preferences: 0,
         };
 
@@ -389,7 +391,69 @@ function createSyncRouter({ sqliteDb, paperTradeEngine }) {
           }
         }
 
-        // 6. User Preferences
+        // 6. Alerts
+        if (payload.alerts !== undefined) {
+          if (!Array.isArray(payload.alerts)) {
+            throw new PaperTradeError('alerts must be an array', 400);
+          }
+          if (replaceExisting) {
+            db.prepare('DELETE FROM alerts').run();
+          }
+
+          const insertAlertFallback = db.prepare(`
+            INSERT OR REPLACE INTO alerts (
+              id, symbol, condition_type, threshold, timeframe, note,
+              active, triggered_count, last_triggered_at, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `);
+
+          for (const al of payload.alerts) {
+            if (alertPushService && typeof alertPushService.createAlert === 'function') {
+              alertPushService.createAlert({
+                id: al?.id ? String(al.id) : makeImportId('alt'),
+                symbol: al?.symbol,
+                conditionType:
+                  al?.conditionType ?? al?.condition_type ?? al?.condition ?? al?.type,
+                threshold: al?.threshold ?? al?.targetPrice ?? al?.value,
+                timeframe: al?.timeframe ?? null,
+                note: al?.note ?? null,
+                active: al?.active !== undefined ? Boolean(al.active) : true,
+                triggeredCount: al?.triggeredCount ?? al?.triggered_count ?? 0,
+                lastTriggeredAt: al?.lastTriggeredAt ?? al?.last_triggered_at ?? null,
+                createdAt: Number(al?.createdAt ?? al?.created_at) || now,
+                allowReplace: true,
+              });
+            } else {
+              const symbol = normalizeSymbol(al?.symbol);
+              const conditionType = normalizeConditionType(
+                al?.conditionType ?? al?.condition_type ?? al?.condition ?? al?.type
+              );
+              const rawThr = al?.threshold ?? al?.targetPrice ?? al?.value;
+              const threshold =
+                conditionType === 'volume_breakout' && (rawThr === undefined || Number(rawThr) === 0)
+                  ? 2
+                  : Number(rawThr);
+              if (!symbol || !Number.isFinite(threshold)) {
+                throw new PaperTradeError('Invalid alert entry in import payload', 400);
+              }
+              insertAlertFallback.run(
+                String(al?.id || makeImportId('alt')),
+                symbol,
+                conditionType,
+                threshold,
+                al?.timeframe ? String(al.timeframe) : null,
+                al?.note ? String(al.note) : null,
+                al?.active === undefined ? 1 : al.active ? 1 : 0,
+                Number(al?.triggeredCount ?? al?.triggered_count) || 0,
+                al?.lastTriggeredAt ?? al?.last_triggered_at ?? null,
+                Number(al?.createdAt ?? al?.created_at) || now
+              );
+            }
+            counts.alerts += 1;
+          }
+        }
+
+        // 7. User Preferences
         if (payload.preferences !== undefined && payload.preferences !== null) {
           if (typeof payload.preferences !== 'object' || Array.isArray(payload.preferences)) {
             throw new PaperTradeError('preferences must be an object map', 400);
@@ -408,12 +472,17 @@ function createSyncRouter({ sqliteDb, paperTradeEngine }) {
       const imported = runImportTx();
       const summary = paperTradeEngine.getSummary();
       const { preferences } = readPreferencesMap(db);
+      const alerts =
+        alertPushService && typeof alertPushService.listAlerts === 'function'
+          ? alertPushService.listAlerts()
+          : db.prepare('SELECT * FROM alerts ORDER BY created_at DESC').all();
       paperTradeEngine._emitPortfolioEvent('sync_imported', { summary });
 
       return res.json({
         ok: true,
         imported,
         summary,
+        alerts,
         preferences,
       });
     } catch (err) {
@@ -430,7 +499,10 @@ function createSyncRouter({ sqliteDb, paperTradeEngine }) {
       const positionHistory = db
         .prepare('SELECT * FROM positions ORDER BY opened_at DESC LIMIT 1000')
         .all();
-      const alerts = db.prepare('SELECT * FROM alerts ORDER BY created_at DESC').all();
+      const alerts =
+        alertPushService && typeof alertPushService.listAlerts === 'function'
+          ? alertPushService.listAlerts()
+          : db.prepare('SELECT * FROM alerts ORDER BY created_at DESC').all();
 
       const exportBundle = {
         version: '2.0.0',

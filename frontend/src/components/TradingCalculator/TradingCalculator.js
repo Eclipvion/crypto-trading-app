@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Box,
   Typography,
@@ -11,6 +11,7 @@ import {
   Button,
   Tooltip,
   Collapse,
+  Chip,
 } from '@mui/material';
 
 import ShieldIcon from '@mui/icons-material/Shield';
@@ -23,6 +24,8 @@ import TrendingDownIcon from '@mui/icons-material/TrendingDown';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
+import BookmarkAddIcon from '@mui/icons-material/BookmarkAdd';
+import BookmarkBorderIcon from '@mui/icons-material/BookmarkBorder';
 
 import PnlCalculatorTab from './PnlCalculatorTab';
 import RiskPositionSizeTab from './RiskPositionSizeTab';
@@ -31,6 +34,7 @@ import DcaCalculatorTab from './DcaCalculatorTab';
 import CompoundGrowthTab from './CompoundGrowthTab';
 import ScaleOutCalculatorTab from './ScaleOutCalculatorTab';
 import { useMarketStream } from '../../context/MarketStreamContext';
+import { PROVIDER_CONFIG } from '../../services/providers/providerConfig';
 
 import './TradingCalculator.css';
 
@@ -38,6 +42,75 @@ const NEON_GREEN = '#39ff14';
 const NEON_RED = '#ff3d00';
 const NEON_CYAN = '#00f0ff';
 const AMBER = '#ffab00';
+
+const CALC_TEMPLATES_KEY = 'eclipvion_calc_templates_v1';
+
+const STARTER_PRESETS = [
+  {
+    id: 'preset_scalp_20x',
+    name: 'Scalp 20x • 10% Margin',
+    builtIn: true,
+    marketType: 'futures',
+    orderType: 'market',
+    positionType: 'long',
+    leverage: 20,
+    walletPercent: 10,
+    entryAmount: '100',
+  },
+  {
+    id: 'preset_swing_5x',
+    name: 'Swing 5x • 20% Margin',
+    builtIn: true,
+    marketType: 'futures',
+    orderType: 'limit',
+    positionType: 'long',
+    leverage: 5,
+    walletPercent: 20,
+    entryAmount: '200',
+  },
+  {
+    id: 'preset_spot_1x',
+    name: 'Spot Swing 1x • 25%',
+    builtIn: true,
+    marketType: 'spot',
+    orderType: 'limit',
+    positionType: 'long',
+    leverage: 1,
+    walletPercent: 25,
+    entryAmount: '250',
+  },
+];
+
+function loadCustomTemplates() {
+  try {
+    const raw = localStorage.getItem(CALC_TEMPLATES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x) => x && x.id && x.name) : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function extractBackendCalcTemplates(res) {
+  if (!res || typeof res !== 'object') return null;
+  const prefs = res.preferences || res.data?.preferences || res.data || res;
+  let val = null;
+  if (Array.isArray(prefs)) {
+    const found = prefs.find((item) => item && item.key === 'calcTemplates');
+    val = found ? found.value : null;
+  } else if (prefs && typeof prefs === 'object' && 'calcTemplates' in prefs) {
+    val = prefs.calcTemplates;
+  }
+  if (typeof val === 'string') {
+    try {
+      val = JSON.parse(val);
+    } catch (e) {
+      return null;
+    }
+  }
+  return Array.isArray(val) ? val.filter((x) => x && x.id && x.name) : null;
+}
 
 const fmtPrice = (val) => {
   if (val === null || val === undefined || Number.isNaN(Number(val))) return 'Loading…';
@@ -78,10 +151,14 @@ const TradingCalculator = ({
     availableCoins: streamCoins,
     tickersMap,
     connectionState,
+    activeProvider,
     fetchAnalysis,
   } = useMarketStream();
 
   const availableCoins = propCoins && propCoins.length > 0 ? propCoins : streamCoins;
+  const isBackendOnline = Boolean(
+    activeProvider && String(activeProvider).toUpperCase().startsWith('BACKEND')
+  );
 
   const [activeTab, setActiveTab] = useState(0);
   const [watchlistQuery, setWatchlistQuery] = useState('');
@@ -102,7 +179,76 @@ const TradingCalculator = ({
   const [hasTokenDiscount, setHasTokenDiscount] = useState(false);
   const [stopLossPrice, setStopLossPrice] = useState(calcStopLossPrice || '');
 
+  // Saved Calculator Risk Templates State
+  const [customTemplates, setCustomTemplates] = useState(() => loadCustomTemplates());
+  const [activeTemplateId, setActiveTemplateId] = useState(null);
+  const [showSaveTemplateInput, setShowSaveTemplateInput] = useState(false);
+  const [newTemplateName, setNewTemplateName] = useState('');
+
   const lastSymbolRef = useRef(null);
+
+  const persistTemplates = useCallback(
+    async (nextTemplates) => {
+      setCustomTemplates(nextTemplates);
+      try {
+        localStorage.setItem(CALC_TEMPLATES_KEY, JSON.stringify(nextTemplates));
+      } catch (e) {
+        // ignore quota errors
+      }
+      if (isBackendOnline) {
+        try {
+          await fetch(
+            `${PROVIDER_CONFIG.backend.httpBase}/api/v1/sync/preferences/calcTemplates`,
+            {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+              body: JSON.stringify({ value: nextTemplates }),
+            }
+          );
+        } catch (err) {
+          // standalone fallback already saved in localStorage
+        }
+      }
+    },
+    [isBackendOnline]
+  );
+
+  // Hydrate saved templates from Backend `/api/v1/sync/preferences` when Backend is active
+  useEffect(() => {
+    if (!isBackendOnline) return undefined;
+    let cancelled = false;
+
+    fetch(`${PROVIDER_CONFIG.backend.httpBase}/api/v1/sync/preferences`, {
+      headers: { Accept: 'application/json' },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (cancelled || !json) return;
+        const remoteList = extractBackendCalcTemplates(json);
+        if (remoteList && remoteList.length > 0) {
+          setCustomTemplates(remoteList);
+          try {
+            localStorage.setItem(CALC_TEMPLATES_KEY, JSON.stringify(remoteList));
+          } catch (e) {
+            // ignore
+          }
+        } else {
+          const existingLocal = loadCustomTemplates();
+          if (existingLocal.length > 0) {
+            fetch(`${PROVIDER_CONFIG.backend.httpBase}/api/v1/sync/preferences/calcTemplates`, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+              body: JSON.stringify({ value: existingLocal }),
+            }).catch(() => {});
+          }
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isBackendOnline]);
 
   useEffect(() => {
     if (calcEntryPrice !== undefined && calcEntryPrice !== entryPrice) setEntryPrice(calcEntryPrice);
@@ -111,8 +257,17 @@ const TradingCalculator = ({
       setStopLossPrice(calcStopLossPrice);
     }
     if (calcPositionType && calcPositionType !== positionType) setPositionType(calcPositionType);
+    if (calcMarketType && calcMarketType !== marketType) setMarketType(calcMarketType);
+    if (calcLeverage && calcLeverage !== leverage) setLeverage(calcLeverage);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [calcEntryPrice, calcExitPrice, calcStopLossPrice, calcPositionType]);
+  }, [
+    calcEntryPrice,
+    calcExitPrice,
+    calcStopLossPrice,
+    calcPositionType,
+    calcMarketType,
+    calcLeverage,
+  ]);
 
   useEffect(() => {
     if (setCalcEntryPrice && entryPrice !== calcEntryPrice) setCalcEntryPrice(entryPrice);
@@ -190,6 +345,65 @@ const TradingCalculator = ({
       .finally(() => {
         setTimeout(() => setIsRefreshing(false), 350);
       });
+  };
+
+  const handleApplyTemplate = (tpl) => {
+    if (!tpl) return;
+    setActiveTemplateId(tpl.id);
+    const nextMarket = tpl.marketType === 'spot' ? 'spot' : 'futures';
+    const nextLev = nextMarket === 'spot' ? 1 : Math.max(1, Number(tpl.leverage) || 1);
+    const nextSide = nextMarket === 'spot' ? 'long' : tpl.positionType || 'long';
+    const nextOrder = tpl.orderType === 'market' ? 'market' : 'limit';
+    const nextPct = Math.min(100, Math.max(1, Number(tpl.walletPercent) || 20));
+
+    setMarketType(nextMarket);
+    setLeverage(nextLev);
+    setPositionType(nextSide);
+    setOrderType(nextOrder);
+    setWalletPercent(nextPct);
+
+    const bal = parseFloat(walletBalance);
+    if (Number.isFinite(bal) && bal > 0) {
+      setEntryAmount(((bal * nextPct) / 100).toFixed(2));
+    } else if (tpl.entryAmount) {
+      setEntryAmount(String(tpl.entryAmount));
+    }
+
+    if (nextOrder === 'market' && coinData?.price > 0) {
+      setEntryPrice(String(coinData.price));
+    }
+    if (activeTab !== 0) {
+      setActiveTab(0);
+    }
+  };
+
+  const handleSaveCurrentSetup = (e) => {
+    if (e) e.preventDefault();
+    const defaultLabel = `${
+      marketType === 'spot' ? 'Spot 1x' : `${leverage}x ${positionType.toUpperCase()}`
+    } • ${walletPercent}%`;
+    const cleanName = String(newTemplateName || '').trim() || defaultLabel;
+    const item = {
+      id: `tpl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      name: cleanName.slice(0, 36),
+      marketType,
+      orderType,
+      positionType,
+      leverage: marketType === 'spot' ? 1 : leverage,
+      walletPercent,
+      entryAmount,
+    };
+    const next = [item, ...customTemplates].slice(0, 12);
+    persistTemplates(next);
+    setActiveTemplateId(item.id);
+    setNewTemplateName('');
+    setShowSaveTemplateInput(false);
+  };
+
+  const handleDeleteCustomTemplate = (tplId) => {
+    const next = customTemplates.filter((t) => t.id !== tplId);
+    persistTemplates(next);
+    if (activeTemplateId === tplId) setActiveTemplateId(null);
   };
 
   const TABS = [
@@ -773,6 +987,150 @@ const TradingCalculator = ({
             ))}
           </Box>
         )}
+
+        {/* ── SAVED CALCULATOR RISK TEMPLATES BAR ── */}
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 0.75,
+            px: { xs: 1.5, sm: 2 },
+            py: 0.75,
+            borderBottom: '1px solid rgba(255,255,255,0.05)',
+            bgcolor: 'rgba(6, 9, 15, 0.85)',
+            overflowX: 'auto',
+            flexShrink: 0,
+            '&::-webkit-scrollbar': { display: 'none' },
+          }}
+        >
+          <Typography
+            variant="caption"
+            sx={{
+              fontFamily: "'Space Grotesk', sans-serif",
+              fontWeight: 800,
+              fontSize: '0.66rem',
+              letterSpacing: '0.6px',
+              color: 'rgba(255,255,255,0.45)',
+              textTransform: 'uppercase',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 0.4,
+              flexShrink: 0,
+            }}
+          >
+            <BookmarkBorderIcon sx={{ fontSize: 14, color: NEON_CYAN }} />
+            Templates:
+          </Typography>
+
+          {STARTER_PRESETS.map((tpl) => {
+            const isSel = activeTemplateId === tpl.id;
+            return (
+              <Chip
+                key={tpl.id}
+                size="small"
+                label={tpl.name}
+                clickable
+                onClick={() => handleApplyTemplate(tpl)}
+                sx={{
+                  height: 23,
+                  fontSize: '0.68rem',
+                  fontWeight: 700,
+                  flexShrink: 0,
+                  color: isSel ? '#06090e' : '#e2e8f0',
+                  bgcolor: isSel ? NEON_CYAN : 'rgba(255,255,255,0.04)',
+                  borderColor: isSel ? NEON_CYAN : 'rgba(255,255,255,0.1)',
+                }}
+              />
+            );
+          })}
+
+          {customTemplates.map((tpl) => {
+            const isSel = activeTemplateId === tpl.id;
+            return (
+              <Chip
+                key={tpl.id}
+                size="small"
+                label={tpl.name}
+                clickable
+                onClick={() => handleApplyTemplate(tpl)}
+                onDelete={() => handleDeleteCustomTemplate(tpl.id)}
+                sx={{
+                  height: 23,
+                  fontSize: '0.68rem',
+                  fontWeight: 700,
+                  flexShrink: 0,
+                  color: isSel ? '#06090e' : NEON_GREEN,
+                  bgcolor: isSel ? NEON_GREEN : 'rgba(57, 255, 20, 0.08)',
+                  borderColor: 'rgba(57, 255, 20, 0.3)',
+                  '& .MuiChip-deleteIcon': {
+                    color: isSel ? '#06090e' : 'rgba(255,255,255,0.5)',
+                    fontSize: 14,
+                    '&:hover': { color: '#ff3d00' },
+                  },
+                }}
+              />
+            );
+          })}
+
+          <Box sx={{ ml: 'auto', display: 'flex', alignItems: 'center', gap: 0.6, flexShrink: 0 }}>
+            {showSaveTemplateInput ? (
+              <Box
+                component="form"
+                onSubmit={handleSaveCurrentSetup}
+                sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}
+              >
+                <TextField
+                  size="small"
+                  placeholder={`${
+                    marketType === 'spot' ? 'Spot 1x' : `${leverage}x ${positionType.toUpperCase()}`
+                  } • ${walletPercent}%`}
+                  value={newTemplateName}
+                  onChange={(e) => setNewTemplateName(e.target.value)}
+                  sx={{
+                    width: 165,
+                    '& .MuiOutlinedInput-root': {
+                      height: 26,
+                      fontSize: '0.72rem',
+                      bgcolor: 'rgba(0,0,0,0.45)',
+                    },
+                  }}
+                />
+                <Button
+                  type="submit"
+                  size="small"
+                  variant="contained"
+                  sx={{ height: 26, minWidth: 50, px: 1, fontSize: '0.68rem' }}
+                >
+                  Save
+                </Button>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  onClick={() => setShowSaveTemplateInput(false)}
+                  sx={{ height: 26, minWidth: 44, px: 0.8, fontSize: '0.68rem' }}
+                >
+                  Cancel
+                </Button>
+              </Box>
+            ) : (
+              <Chip
+                size="small"
+                icon={<BookmarkAddIcon sx={{ fontSize: '14px !important', color: '#00e5ff !important' }} />}
+                label="Save Current Setup"
+                clickable
+                onClick={() => setShowSaveTemplateInput(true)}
+                sx={{
+                  height: 24,
+                  fontSize: '0.68rem',
+                  fontWeight: 700,
+                  color: '#00e5ff',
+                  bgcolor: 'rgba(0, 229, 255, 0.08)',
+                  borderColor: 'rgba(0, 229, 255, 0.3)',
+                }}
+              />
+            )}
+          </Box>
+        </Box>
 
         {/* ── CALCULATOR WORKSPACE ── */}
         <Box

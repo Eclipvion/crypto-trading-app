@@ -3,6 +3,7 @@ const env = require('../config/env');
 const { normalizeSymbol, normalizeInterval } = require('../providers/providerUtils');
 const { createDepthSyncService } = require('../services/depthSync.service');
 const { createTradesBufferService } = require('../services/tradesBuffer.service');
+const { isRequestAuthorized } = require('../middleware/security');
 
 const MAX_BUFFERED_BYTES = 1024 * 1024; // 1 MB backpressure threshold
 const DEFAULT_INTEL_BATCH_MS = 250;
@@ -63,12 +64,17 @@ function createClientHub({
   depthSyncService: externalDepthSync,
   tradesBufferService: externalTradesBuffer,
   paperTradeEngine = null,
+  alertPushService = null,
   path = '/ws',
   batchIntervalMs = env.TICKER_BATCH_INTERVAL_MS,
   intelBatchIntervalMs = DEFAULT_INTEL_BATCH_MS,
+  maxClients = env.WS_MAX_CLIENTS,
+  apiToken = env.API_TOKEN,
+  requireApiToken = env.REQUIRE_API_TOKEN,
 }) {
   const wss = new WebSocketServer({ server, path });
   const clients = new Set();
+  const effectiveMaxClients = Math.max(1, Number(maxClients) || 100);
   const pendingTickerDeltas = new Map();
   const pendingDepthUpdates = new Map(); // symbol -> formatted order book
   const pendingTradeBatches = new Map(); // symbol -> trade[]
@@ -167,6 +173,23 @@ function createClientHub({
     }
   };
 
+  const onAlertTriggered = (payload) => {
+    let serialized = null;
+    for (const client of clients) {
+      if (client.readyState !== WebSocket.OPEN) continue;
+      if (!client._channels || !client._channels.has('alerts:events')) continue;
+      if (serialized === null) {
+        serialized = JSON.stringify({
+          type: 'alert:triggered',
+          channel: 'alerts:events',
+          data: payload,
+          ts: payload?.triggeredAt || Date.now(),
+        });
+      }
+      safeSend(client, serialized);
+    }
+  };
+
   upstreamManager.on('tickers', onTickers);
   upstreamManager.on('kline', onKline);
   upstreamManager.on('status', onStatus);
@@ -174,6 +197,9 @@ function createClientHub({
   tradesBufferService.on('trade', onTrade);
   if (paperTradeEngine && typeof paperTradeEngine.on === 'function') {
     paperTradeEngine.on('portfolio:event', onPortfolioEvent);
+  }
+  if (alertPushService && typeof alertPushService.on === 'function') {
+    alertPushService.on('alert:triggered', onAlertTriggered);
   }
 
   const batchTimer = setInterval(() => {
@@ -285,7 +311,37 @@ function createClientHub({
     if (ws._channels) ws._channels.clear();
   }
 
-  wss.on('connection', (ws) => {
+  wss.on('connection', (ws, req) => {
+    ws.on('error', () => {});
+
+    if (
+      !isRequestAuthorized(req, {
+        apiToken,
+        requireToken: requireApiToken,
+        allowQuery: true,
+      })
+    ) {
+      safeSend(
+        ws,
+        JSON.stringify({
+          type: 'error',
+          error: 'Unauthorized: valid API token required.',
+          ts: Date.now(),
+        })
+      );
+      try {
+        ws.close(1008, 'Unauthorized');
+      } catch (_err) {}
+      return;
+    }
+
+    if (clients.size >= effectiveMaxClients) {
+      try {
+        ws.close(1013, 'Try Again Later');
+      } catch (_err) {}
+      return;
+    }
+
     ws._channels = new Set();
     ws._klineKeys = new Set();
     ws._depthSymbols = new Set();
@@ -354,6 +410,9 @@ function createClientHub({
           } else if (trimmed === 'portfolio:events') {
             ws._channels.add('portfolio:events');
             subscribed.push('portfolio:events');
+          } else if (trimmed === 'alerts:events') {
+            ws._channels.add('alerts:events');
+            subscribed.push('alerts:events');
           } else if (trimmed.startsWith('kline:')) {
             const parsed = parseKlineChannel(trimmed);
             if (parsed) {
@@ -467,7 +526,8 @@ function createClientHub({
           if (
             trimmed === 'tickers:all' ||
             trimmed === 'status:provider' ||
-            trimmed === 'portfolio:events'
+            trimmed === 'portfolio:events' ||
+            trimmed === 'alerts:events'
           ) {
             ws._channels.delete(trimmed);
             unsubscribed.push(trimmed);
@@ -538,6 +598,9 @@ function createClientHub({
     if (paperTradeEngine && typeof paperTradeEngine.off === 'function') {
       paperTradeEngine.off('portfolio:event', onPortfolioEvent);
     }
+    if (alertPushService && typeof alertPushService.off === 'function') {
+      alertPushService.off('alert:triggered', onAlertTriggered);
+    }
 
     for (const client of clients) {
       cleanupClientSubscriptions(client);
@@ -565,7 +628,9 @@ function createClientHub({
     depthSyncService,
     tradesBufferService,
     paperTradeEngine,
+    alertPushService,
     broadcastPortfolioEvent: onPortfolioEvent,
+    broadcastAlertTriggered: onAlertTriggered,
     close,
     getConnectedCount: () => clients.size,
   };

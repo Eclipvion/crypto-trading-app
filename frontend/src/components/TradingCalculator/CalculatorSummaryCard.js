@@ -8,6 +8,8 @@ import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import CheckIcon from '@mui/icons-material/Check';
 import ShieldIcon from '@mui/icons-material/Shield';
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
+import ImageIcon from '@mui/icons-material/Image';
+import { exportTradeCardPng } from '../../utils/shareCardExporter';
 import './CalculatorSummaryCard.css';
 
 /**
@@ -40,6 +42,7 @@ function CalculatorSummaryCard({
     customTitle = 'Position Details & Summary'
 }) {
     const [copied, setCopied] = useState(false);
+    const [cardExported, setCardExported] = useState(false);
 
     // Format numbers
     const formatPrice = (val) => {
@@ -119,6 +122,7 @@ function CalculatorSummaryCard({
         const coinSymbol = selectedCoin ? selectedCoin.symbol : 'USDT Pair';
         const summaryText = `
 === ECLIPVION TRADE SIMULATION SUMMARY ===
+[PROJECTED SETUP • NOT EXECUTED]
 Pair: ${coinSymbol}
 Market: ${marketType.toUpperCase()} | Exchange: ${exchangeName.toUpperCase()}
 Side: ${positionType.toUpperCase()} | Leverage: ${leverage}x
@@ -136,6 +140,7 @@ ${riskRewardRatio ? `Risk:Reward Ratio: 1:${riskRewardRatio}` : ''}
 -------------------------------------------
 Projected Net PnL: ${pnl >= 0 ? '+' : ''}${formatCurrency(pnl)}
 Projected ROI: ${roi >= 0 ? '+' : ''}${parseFloat(roi || 0).toFixed(2)}%
+SIMULATED • EDUCATIONAL ONLY
 ===========================================
         `.trim();
 
@@ -144,31 +149,77 @@ Projected ROI: ${roi >= 0 ? '+' : ''}${parseFloat(roi || 0).toFixed(2)}%
         setTimeout(() => setCopied(false), 2500);
     };
 
+    // Export high-DPI Shareable PNG Card (PROJECTED mode)
+    const handleExportPngCard = async () => {
+        try {
+            await exportTradeCardPng({
+                mode: 'PROJECTED',
+                symbol: selectedCoin?.symbol || 'BTCUSDT',
+                side: positionType,
+                marketType,
+                leverage,
+                entryPrice: parseFloat(entryPrice) || 0,
+                exitPrice: parseFloat(exitPrice) || 0,
+                stopLossPrice: stopLossPrice ? parseFloat(stopLossPrice) : null,
+                riskRewardRatio,
+                margin,
+                liquidationPrice,
+                exchangeName,
+                pnl,
+                roi: parseFloat(roi || 0),
+                timestamp: Date.now(),
+            });
+            setCardExported(true);
+            setTimeout(() => setCardExported(false), 2500);
+        } catch (err) {
+            // ignore export error
+        }
+    };
+
     return (
         <Box className="summary-card-paper" sx={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
-            {/* Header Title with Copy Action */}
+            {/* Header Title with Copy & Share PNG Card Actions */}
             <Box className="summary-card-header" sx={{ mb: 2, pb: 1.5, borderBottom: '1px solid rgba(57, 255, 20, 0.1)', flexWrap: 'wrap', gap: 1 }}>
                 <Typography className="summary-card-title">
                     <ShowChartIcon sx={{ color: 'var(--neon-cyan)', fontSize: '1.1rem' }} />
                     {customTitle}
                 </Typography>
-                <Tooltip title={copied ? "Copied!" : "Copy Trade Summary"}>
-                    <Chip
-                        icon={copied ? <CheckIcon fontSize="small" style={{ color: '#00e676' }} /> : <ContentCopyIcon fontSize="small" style={{ color: '#00f0ff' }} />}
-                        label={copied ? "Copied" : "Copy Summary"}
-                        onClick={handleCopySummary}
-                        size="small"
-                        clickable
-                        className="preset-chip-action"
-                        sx={{
-                            bgcolor: copied ? 'rgba(0, 230, 118, 0.15)' : 'rgba(0, 240, 255, 0.1)',
-                            color: copied ? '#00e676' : '#00f0ff',
-                            border: `1px solid ${copied ? 'rgba(0, 230, 118, 0.3)' : 'rgba(0, 240, 255, 0.3)'}`,
-                            fontWeight: 700,
-                            fontSize: '0.7rem'
-                        }}
-                    />
-                </Tooltip>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
+                    <Tooltip title={cardExported ? "PNG Card Downloaded!" : "Download Shareable Projected Setup PNG Card"}>
+                        <Chip
+                            icon={cardExported ? <CheckIcon fontSize="small" style={{ color: '#00e676' }} /> : <ImageIcon fontSize="small" style={{ color: '#ffab00' }} />}
+                            label={cardExported ? "PNG Saved" : "Share PNG Card"}
+                            onClick={handleExportPngCard}
+                            size="small"
+                            clickable
+                            className="preset-chip-action"
+                            sx={{
+                                bgcolor: cardExported ? 'rgba(0, 230, 118, 0.15)' : 'rgba(255, 171, 0, 0.12)',
+                                color: cardExported ? '#00e676' : '#ffab00',
+                                border: `1px solid ${cardExported ? 'rgba(0, 230, 118, 0.35)' : 'rgba(255, 171, 0, 0.35)'}`,
+                                fontWeight: 700,
+                                fontSize: '0.7rem'
+                            }}
+                        />
+                    </Tooltip>
+                    <Tooltip title={copied ? "Copied!" : "Copy Trade Summary"}>
+                        <Chip
+                            icon={copied ? <CheckIcon fontSize="small" style={{ color: '#00e676' }} /> : <ContentCopyIcon fontSize="small" style={{ color: '#00f0ff' }} />}
+                            label={copied ? "Copied" : "Copy Summary"}
+                            onClick={handleCopySummary}
+                            size="small"
+                            clickable
+                            className="preset-chip-action"
+                            sx={{
+                                bgcolor: copied ? 'rgba(0, 230, 118, 0.15)' : 'rgba(0, 240, 255, 0.1)',
+                                color: copied ? '#00e676' : '#00f0ff',
+                                border: `1px solid ${copied ? 'rgba(0, 230, 118, 0.3)' : 'rgba(0, 240, 255, 0.3)'}`,
+                                fontWeight: 700,
+                                fontSize: '0.7rem'
+                            }}
+                        />
+                    </Tooltip>
+                </Box>
             </Box>
 
             {/* Projected PnL & ROI Hero Highlight Banner */}

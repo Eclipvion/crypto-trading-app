@@ -36,6 +36,7 @@ import CheckIcon from '@mui/icons-material/Check';
 import CloseIcon from '@mui/icons-material/Close';
 import DownloadIcon from '@mui/icons-material/Download';
 import ShowChartIcon from '@mui/icons-material/ShowChart';
+import ImageIcon from '@mui/icons-material/Image';
 import { useMarketStream } from '../../context/MarketStreamContext';
 import { usePaperTrading } from '../../context/PaperTradingContext';
 import {
@@ -45,6 +46,7 @@ import {
   calculatePaperPositionMetrics,
 } from '../../utils/exchangeFilters';
 import { DEFAULT_FEES } from '../../services/storage';
+import { exportTradeCardPng } from '../../utils/shareCardExporter';
 import './PortfolioView.css';
 
 function formatUsd(val, decimals = 2) {
@@ -414,6 +416,17 @@ function PortfolioView({
       setTakerFeePctInput(((wallet.futuresTakerFeeRate ?? DEFAULT_FEES.futuresTakerFeeRate) * 100).toFixed(3).replace(/0+$/, '').replace(/\.$/, '.00'));
     }
   }, [wallet]);
+
+  useEffect(() => {
+    const onCommand = (e) => {
+      if (e?.detail?.action === 'open-reset-wallet') {
+        setWalletActionError('');
+        setActiveControlPanel('reset');
+      }
+    };
+    window.addEventListener('eclipvion:command', onCommand);
+    return () => window.removeEventListener('eclipvion:command', onCommand);
+  }, []);
 
   // Order Ticket State
   const activeCoinObj = useMemo(() => {
@@ -1945,7 +1958,40 @@ function PortfolioView({
                                 </Box>
                               </TableCell>
                               <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                                <Box sx={{ display: 'inline-flex', gap: 0.5 }}>
+                                <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
+                                  <Tooltip title="Download Shareable Paper Position PNG Card">
+                                    <IconButton
+                                      size="small"
+                                      onClick={() =>
+                                        exportTradeCardPng({
+                                          mode: 'SIMULATED_RESULT',
+                                          isClosed: false,
+                                          symbol: pos.symbol,
+                                          side: pos.side,
+                                          marketType: pos.marketType,
+                                          leverage: pos.leverage,
+                                          entryPrice: pos.entryPrice,
+                                          exitOrMarkPrice: pos.markPrice,
+                                          quantity: pos.quantity,
+                                          margin: pos.marginUsdt,
+                                          pnl: pos.unrealizedPnlUsdt,
+                                          roi: pos.roePct,
+                                          fees: pos.entryFeeUsdt,
+                                          statusLabel: 'OPEN PAPER POSITION',
+                                          timestamp: Date.now(),
+                                        }).catch(() => {})
+                                      }
+                                      sx={{
+                                        color: '#ffab00',
+                                        p: 0.4,
+                                        border: '1px solid rgba(255,171,0,0.3)',
+                                        borderRadius: '6px',
+                                        mr: 0.25,
+                                      }}
+                                    >
+                                      <ImageIcon sx={{ fontSize: 14 }} />
+                                    </IconButton>
+                                  </Tooltip>
                                   {[
                                     { label: '25%', frac: 0.25 },
                                     { label: '50%', frac: 0.5 },
@@ -2296,6 +2342,7 @@ function PortfolioView({
                     <TableCell align="right">Fees</TableCell>
                     <TableCell align="right">Realized PnL (ROE%)</TableCell>
                     <TableCell>Trigger</TableCell>
+                    <TableCell align="right">Share</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -2362,6 +2409,43 @@ function PortfolioView({
                                   : '#00e5ff',
                             }}
                           />
+                        </TableCell>
+                        <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                          <Tooltip title="Download Shareable Paper Trade PNG Card">
+                            <Chip
+                              size="small"
+                              icon={<ImageIcon sx={{ fontSize: '13px !important', color: '#ffab00 !important' }} />}
+                              label="PNG Card"
+                              clickable
+                              onClick={() =>
+                                exportTradeCardPng({
+                                  mode: 'SIMULATED_RESULT',
+                                  isClosed: true,
+                                  symbol: t.symbol,
+                                  side: t.side,
+                                  marketType: t.marketType,
+                                  leverage: t.leverage,
+                                  entryPrice: t.entryPrice,
+                                  exitOrMarkPrice: t.exitPrice,
+                                  quantity: t.quantity,
+                                  margin: t.marginUsdt,
+                                  pnl: t.realizedPnlUsdt,
+                                  roi: t.roePct,
+                                  fees: t.feeUsdt,
+                                  statusLabel: String(t.closeReason || 'CLOSED').replace(/_/g, ' '),
+                                  timestamp: t.closedAt,
+                                }).catch(() => {})
+                              }
+                              sx={{
+                                height: 22,
+                                fontSize: '0.64rem',
+                                fontWeight: 700,
+                                color: '#ffab00',
+                                bgcolor: 'rgba(255, 171, 0, 0.1)',
+                                borderColor: 'rgba(255, 171, 0, 0.32)',
+                              }}
+                            />
+                          </Tooltip>
                         </TableCell>
                       </TableRow>
                     );

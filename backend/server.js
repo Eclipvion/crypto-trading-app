@@ -4,11 +4,17 @@ const { createApp, createServer } = require('./src/app');
 if (require.main === module) {
   const gateway = createServer({ startUpstream: true });
 
+  if (env.HOST === '0.0.0.0' && !env.API_TOKEN) {
+    console.warn(
+      '[Eclipvion Market Gateway] WARNING: Binding to 0.0.0.0 without API_TOKEN configured. Set API_TOKEN when exposing outside localhost.'
+    );
+  }
+
   gateway
-    .listen(env.PORT)
+    .listen(env.PORT, env.HOST)
     .then(({ port }) => {
       console.log(
-        `[Eclipvion Market Gateway] HTTP & WS (/ws) listening on port ${port}`
+        `[Eclipvion Market Gateway] HTTP & WS (/ws) listening on ${env.HOST}:${port}`
       );
     })
     .catch((err) => {

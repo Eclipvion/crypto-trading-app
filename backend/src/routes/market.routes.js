@@ -1,12 +1,20 @@
 const express = require('express');
 const { isSupportedInterval, normalizeInterval } = require('../providers/providerUtils');
 
-function createMarketRouter({ upstreamManager, taWorkerService }) {
+function createMarketRouter({ upstreamManager, taWorkerService, alertPushService = null }) {
   const router = express.Router();
 
   // GET /api/v1/health
   router.get('/v1/health', (_req, res) => {
-    res.json(upstreamManager.getHealth());
+    const pushStatus =
+      alertPushService && typeof alertPushService.getStatus === 'function'
+        ? alertPushService.getStatus()
+        : null;
+    res.json({
+      ...upstreamManager.getHealth(),
+      vapidPublicKey: pushStatus ? pushStatus.vapidPublicKey : null,
+      pushEnabled: pushStatus ? Boolean(pushStatus.pushEnabled) : false,
+    });
   });
 
   // GET /api/v1/market/exchange-info

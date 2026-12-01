@@ -51,6 +51,7 @@ const TradingAnalysis = ({
   calcLiquidationPrice,
   calcLeverage,
   onOpenCalculator,
+  externalTimeframe,
 }) => {
   const {
     availableCoins: streamCoins,
@@ -75,6 +76,23 @@ const TradingAnalysis = ({
   const [analysis, setAnalysis] = useState(null);
   const candlesRef = useRef([]);
   const lastWorkerRunRef = useRef(0);
+
+  useEffect(() => {
+    if (externalTimeframe && ALL_TIMEFRAMES.includes(externalTimeframe)) {
+      setTimeframe(externalTimeframe);
+    }
+  }, [externalTimeframe]);
+
+  useEffect(() => {
+    const onCommand = (e) => {
+      const detail = e?.detail || {};
+      if (detail.action === 'set-timeframe' && ALL_TIMEFRAMES.includes(detail.timeframe)) {
+        setTimeframe(detail.timeframe);
+      }
+    };
+    window.addEventListener('eclipvion:command', onCommand);
+    return () => window.removeEventListener('eclipvion:command', onCommand);
+  }, []);
 
   const handleTabChange = (_, newValue) => setActiveTab(newValue);
 

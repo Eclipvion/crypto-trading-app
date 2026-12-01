@@ -6,15 +6,33 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
-import { Box, Typography, AppBar, Toolbar, IconButton, Tooltip, Snackbar, Alert, Button } from '@mui/material';
+import {
+  Box,
+  Typography,
+  AppBar,
+  Toolbar,
+  IconButton,
+  Tooltip,
+  Snackbar,
+  Alert,
+  Button,
+  Badge,
+} from '@mui/material';
 import MenuIcon from '@mui/icons-material/Menu';
+import SearchIcon from '@mui/icons-material/Search';
+import NotificationsActiveIcon from '@mui/icons-material/NotificationsActive';
+import NotificationsNoneIcon from '@mui/icons-material/NotificationsNone';
 import MarketData from './components/MarketData/MarketData';
 import TradingCalculator from './components/TradingCalculator/TradingCalculator';
 import TradingAnalysis from './components/TradingAnalysis/TradingAnalysis';
 import PortfolioView from './components/Portfolio/PortfolioView';
 import Sidebar from './components/Sidebar/Sidebar';
+import AlertsModal from './components/Alerts/AlertsModal';
+import CommandPalette from './components/CommandPalette/CommandPalette';
 import { useMarketStream } from './context/MarketStreamContext';
 import { usePaperTrading } from './context/PaperTradingContext';
+import { useAlerts } from './context/AlertsContext';
+import { PROVIDER_CONFIG } from './services/providers/providerConfig';
 import './App.css';
 
 const theme = createTheme({
@@ -327,9 +345,17 @@ function App() {
     lastUpdatedAt,
   } = useMarketStream();
   const { activeToast, dismissToast } = usePaperTrading();
+  const {
+    activeAlertsCount,
+    openAlertsModal,
+    activeAlertToast,
+    dismissAlertToast,
+  } = useAlerts();
 
   const [selectedCoin, setSelectedCoin] = useState(null);
   const [coinSel, setCoinSel] = useState('');
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [externalTimeframe, setExternalTimeframe] = useState(null);
 
   // Shared states between Calculator and Technical Chart
   const [calcEntryPrice, setCalcEntryPrice] = useState('');
@@ -378,9 +404,54 @@ function App() {
         ? prev.filter((c) => c !== coinName)
         : [...prev, coinName];
       localStorage.setItem('fav_coins', JSON.stringify(next));
+      if (activeProvider && String(activeProvider).toUpperCase().startsWith('BACKEND')) {
+        fetch(`${PROVIDER_CONFIG.backend.httpBase}/api/v1/sync/preferences/favorites`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ value: next }),
+        }).catch(() => {});
+      }
       return next;
     });
   };
+
+  // Hydrate favorites from Backend `/api/v1/sync/preferences` when Backend comes online
+  useEffect(() => {
+    if (!activeProvider || !String(activeProvider).toUpperCase().startsWith('BACKEND')) {
+      return undefined;
+    }
+    let cancelled = false;
+    fetch(`${PROVIDER_CONFIG.backend.httpBase}/api/v1/sync/preferences`, {
+      headers: { Accept: 'application/json' },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (cancelled || !json) return;
+        const prefs = json.preferences || json.data?.preferences || json.data || json;
+        let favVal = null;
+        if (Array.isArray(prefs)) {
+          const hit = prefs.find((x) => x && x.key === 'favorites');
+          favVal = hit ? hit.value : null;
+        } else if (prefs && typeof prefs === 'object' && 'favorites' in prefs) {
+          favVal = prefs.favorites;
+        }
+        if (typeof favVal === 'string') {
+          try {
+            favVal = JSON.parse(favVal);
+          } catch (e) {
+            favVal = null;
+          }
+        }
+        if (Array.isArray(favVal) && favVal.length > 0 && favVal.every((x) => typeof x === 'string')) {
+          setFavorites(favVal);
+          localStorage.setItem('fav_coins', JSON.stringify(favVal));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeProvider]);
 
   // Initialize or enrich selectedCoin once exchangeInfo symbols arrive
   useEffect(() => {
@@ -656,66 +727,169 @@ function App() {
             </Box>
           </Box>
 
-          {/* Live Provider Status Pill with Tooltip */}
-          <Tooltip title={statusTooltip} arrow placement="bottom-end">
-            <Box
-              sx={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 0.85,
-                flexShrink: 0,
-                px: { xs: 1, sm: 1.25 },
-                py: 0.4,
-                borderRadius: '99px',
-                bgcolor: 'rgba(255, 255, 255, 0.03)',
-                border: `1px solid ${statusColor}33`,
-                cursor: 'default',
-              }}
-            >
+          {/* Right Header Actions: Search / Ctrl+K Pill + Alerts Bell + Live Provider Status */}
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 0.65, sm: 1 }, flexShrink: 0 }}>
+            {/* Search / Ctrl+K Trigger Pill */}
+            <Tooltip title="Quick Search & Command Palette (Ctrl+K)" arrow placement="bottom">
               <Box
-                sx={{
-                  width: 7,
-                  height: 7,
-                  borderRadius: '50%',
-                  bgcolor: statusColor,
-                  boxShadow: `0 0 8px ${statusColor}`,
-                  flexShrink: 0,
+                role="button"
+                tabIndex={0}
+                onClick={() => setCommandPaletteOpen(true)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setCommandPaletteOpen(true);
+                  }
                 }}
-              />
-              <Typography
-                variant="caption"
                 sx={{
-                  color: '#f8fafc',
-                  fontWeight: 700,
-                  fontFamily: "'Space Grotesk', sans-serif",
-                  letterSpacing: '0.4px',
-                  fontSize: { xs: '0.68rem', sm: '0.72rem' },
-                  whiteSpace: 'nowrap',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 0.7,
+                  px: { xs: 0.85, sm: 1.15 },
+                  py: 0.4,
+                  borderRadius: '99px',
+                  bgcolor: 'rgba(255, 255, 255, 0.04)',
+                  border: '1px solid rgba(0, 229, 255, 0.22)',
+                  color: 'text.secondary',
+                  cursor: 'pointer',
+                  transition: 'all 0.18s ease',
+                  '&:hover': {
+                    bgcolor: 'rgba(0, 229, 255, 0.1)',
+                    borderColor: '#00e5ff',
+                    color: '#f8fafc',
+                  },
                 }}
               >
-                <Box component="span" sx={{ color: statusColor }}>
-                  {connectionState}
+                <SearchIcon sx={{ fontSize: 15, color: '#00e5ff' }} />
+                <Typography
+                  variant="caption"
+                  sx={{
+                    display: { xs: 'none', sm: 'inline' },
+                    fontFamily: "'Space Grotesk', sans-serif",
+                    fontWeight: 700,
+                    fontSize: '0.7rem',
+                  }}
+                >
+                  Search
+                </Typography>
+                <Box
+                  component="span"
+                  sx={{
+                    display: { xs: 'none', lg: 'inline-block' },
+                    px: 0.55,
+                    py: 0.05,
+                    borderRadius: '4px',
+                    bgcolor: 'rgba(0, 0, 0, 0.45)',
+                    border: '1px solid rgba(255,255,255,0.1)',
+                    fontFamily: "'JetBrains Mono', monospace",
+                    fontSize: '0.6rem',
+                    color: '#00e5ff',
+                  }}
+                >
+                  Ctrl+K
                 </Box>
-                <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' }, color: 'text.secondary' }}>
-                  {' • '}
-                  {activeProvider}
-                </Box>
-                {measuredLatencyMs !== null && (
-                  <Box
-                    component="span"
-                    sx={{
-                      color: 'text.secondary',
-                      fontFamily: "'JetBrains Mono', monospace",
-                      ml: 0.6,
-                      fontSize: '0.68rem',
-                    }}
-                  >
-                    {measuredLatencyMs}ms
+              </Box>
+            </Tooltip>
+
+            {/* Price & RSI Alerts Bell IconButton */}
+            <Tooltip title="Price, RSI & Breakout Alerts" arrow placement="bottom">
+              <IconButton
+                size="small"
+                aria-label="open alerts manager"
+                onClick={() => openAlertsModal(selectedCoin?.symbol)}
+                sx={{
+                  color: activeAlertsCount > 0 ? '#00e5ff' : 'text.secondary',
+                  p: 0.65,
+                  border: '1px solid rgba(255,255,255,0.08)',
+                  bgcolor: activeAlertsCount > 0 ? 'rgba(0,229,255,0.08)' : 'rgba(255,255,255,0.02)',
+                  '&:hover': {
+                    color: '#00e5ff',
+                    borderColor: 'rgba(0,229,255,0.35)',
+                  },
+                }}
+              >
+                <Badge
+                  badgeContent={activeAlertsCount}
+                  color="primary"
+                  sx={{
+                    '& .MuiBadge-badge': {
+                      fontSize: '0.58rem',
+                      height: 15,
+                      minWidth: 15,
+                      fontWeight: 800,
+                    },
+                  }}
+                >
+                  {activeAlertsCount > 0 ? (
+                    <NotificationsActiveIcon sx={{ fontSize: 17 }} />
+                  ) : (
+                    <NotificationsNoneIcon sx={{ fontSize: 17 }} />
+                  )}
+                </Badge>
+              </IconButton>
+            </Tooltip>
+
+            {/* Live Provider Status Pill with Tooltip */}
+            <Tooltip title={statusTooltip} arrow placement="bottom-end">
+              <Box
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 0.85,
+                  flexShrink: 0,
+                  px: { xs: 1, sm: 1.25 },
+                  py: 0.4,
+                  borderRadius: '99px',
+                  bgcolor: 'rgba(255, 255, 255, 0.03)',
+                  border: `1px solid ${statusColor}33`,
+                  cursor: 'default',
+                }}
+              >
+                <Box
+                  sx={{
+                    width: 7,
+                    height: 7,
+                    borderRadius: '50%',
+                    bgcolor: statusColor,
+                    boxShadow: `0 0 8px ${statusColor}`,
+                    flexShrink: 0,
+                  }}
+                />
+                <Typography
+                  variant="caption"
+                  sx={{
+                    color: '#f8fafc',
+                    fontWeight: 700,
+                    fontFamily: "'Space Grotesk', sans-serif",
+                    letterSpacing: '0.4px',
+                    fontSize: { xs: '0.68rem', sm: '0.72rem' },
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  <Box component="span" sx={{ color: statusColor }}>
+                    {connectionState}
                   </Box>
-                )}
-              </Typography>
-            </Box>
-          </Tooltip>
+                  <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' }, color: 'text.secondary' }}>
+                    {' • '}
+                    {activeProvider}
+                  </Box>
+                  {measuredLatencyMs !== null && (
+                    <Box
+                      component="span"
+                      sx={{
+                        color: 'text.secondary',
+                        fontFamily: "'JetBrains Mono', monospace",
+                        ml: 0.6,
+                        fontSize: '0.68rem',
+                      }}
+                    >
+                      {measuredLatencyMs}ms
+                    </Box>
+                  )}
+                </Typography>
+              </Box>
+            </Tooltip>
+          </Box>
         </Toolbar>
 
         {/* Compact Mobile/Tablet Portrait Real Exchange Macro Strip (< md) */}
@@ -801,6 +975,8 @@ function App() {
                     favorites={favorites}
                     onToggleFavorite={toggleFavorite}
                     onQuickTrade={handleQuickTrade}
+                    onOpenAlerts={openAlertsModal}
+                    externalTimeframe={externalTimeframe}
                   />
                 </Box>
               )}
@@ -824,6 +1000,7 @@ function App() {
                     calcLiquidationPrice={calcLiquidationPrice}
                     calcLeverage={calcLeverage}
                     onOpenCalculator={() => setViewMode('calculator')}
+                    externalTimeframe={externalTimeframe}
                   />
                 </Box>
               )}
@@ -866,6 +1043,39 @@ function App() {
               )}
             </Box>
           </Box>
+        </Box>
+
+        {/* Slim Legal & Live Public Data Attribution Footer */}
+        <Box
+          component="footer"
+          sx={{
+            px: { xs: 1.5, sm: 2.5 },
+            py: 0.45,
+            borderTop: '1px solid rgba(255, 255, 255, 0.05)',
+            bgcolor: 'rgba(6, 8, 13, 0.92)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            textAlign: 'center',
+            flexShrink: 0,
+          }}
+        >
+          <Typography
+            variant="caption"
+            sx={{
+              fontSize: { xs: '0.62rem', sm: '0.68rem' },
+              color: 'rgba(148, 163, 184, 0.85)',
+              fontFamily: "'Space Grotesk', sans-serif",
+              letterSpacing: '0.2px',
+              lineHeight: 1.35,
+            }}
+          >
+            Paper trading simulator for educational purposes only — not financial advice. Live market data via public exchange endpoints (
+            <Box component="span" sx={{ color: '#00e5ff', fontWeight: 700 }}>
+              {activeProvider}
+            </Box>
+            ).
+          </Typography>
         </Box>
 
         {/* Mobile Bottom Navigation Bar (< md) for instant 1-tap switching */}
@@ -963,6 +1173,69 @@ function App() {
             </Alert>
           ) : undefined}
         </Snackbar>
+        {/* Global Price / RSI / Breakout Triggered Alert Toast */}
+        <Snackbar
+          open={Boolean(activeAlertToast)}
+          autoHideDuration={5500}
+          onClose={dismissAlertToast}
+          anchorOrigin={{ vertical: 'top', horizontal: 'right' }}
+        >
+          {activeAlertToast ? (
+            <Alert
+              severity={activeAlertToast.severity || 'info'}
+              variant="filled"
+              onClose={dismissAlertToast}
+              action={
+                <Button
+                  color="inherit"
+                  size="small"
+                  onClick={() => {
+                    openAlertsModal(activeAlertToast.symbol);
+                    dismissAlertToast();
+                  }}
+                >
+                  Alerts
+                </Button>
+              }
+              sx={{
+                fontWeight: 700,
+                fontFamily: "'Space Grotesk', sans-serif",
+                boxShadow: '0 8px 28px rgba(0, 0, 0, 0.65)',
+              }}
+            >
+              [ALERT] {activeAlertToast.message}
+            </Alert>
+          ) : undefined}
+        </Snackbar>
+
+        {/* Global Ctrl+K Command Palette */}
+        <CommandPalette
+          open={commandPaletteOpen}
+          onOpen={() => setCommandPaletteOpen(true)}
+          onClose={() => setCommandPaletteOpen(false)}
+          selectedCoin={selectedCoin}
+          favorites={favorites}
+          onToggleFavorite={toggleFavorite}
+          onSelectCoin={(coin) => {
+            handleSelectCoinChange(coin);
+            setCoinSel(coin.baseAsset);
+          }}
+          onViewModeChange={setViewMode}
+          onOpenAlerts={openAlertsModal}
+          onSetCalcPositionType={setCalcPositionType}
+          onSetCalcMarketType={setCalcMarketType}
+          onSetCalcLeverage={setCalcLeverage}
+          onSelectTimeframe={setExternalTimeframe}
+        />
+
+        {/* Price, RSI & Volume Breakout Alerts Manager Modal */}
+        <AlertsModal
+          selectedCoin={selectedCoin}
+          onSelectCoin={(coin) => {
+            handleSelectCoinChange(coin);
+            setCoinSel(coin.baseAsset);
+          }}
+        />
       </Box>
     </ThemeProvider>
   );

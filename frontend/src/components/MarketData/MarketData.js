@@ -1,10 +1,9 @@
 /**
- * MarketData Component — Responsive Neon-Glass Dashboard (100% Real Stream & OHLCV TA)
- * - Adaptive split-pane layout across ultrawide, laptop, tablet, and mobile screens
- * - Real-time streamed 24h exchange metrics + Volume Rank + coinCategories.json sector
- * - Real 500-candle OHLCV Technical Analysis (RSI 14, MACD 12,26,9, ATR 14, Classic Pivots, 24-bar Close Sparkline)
- * - Real 24h Open -> Low -> High -> Last range path in screener rows (zero Math.sin / hash noise)
- * - Direct BUY / SELL quick-trade handoff to the Trade Calculator
+ * MarketData Component — Responsive Neon-Glass Dashboard & Pro Screener (100% Real Stream & OHLCV TA)
+ * - Left Pane: Selected coin real-time 24h exchange metrics, 500-candle OHLCV TA gauge, and 5-TF Confluence Matrix
+ * - Right Pane: Toggleable Screener Table vs Squarified Volume Treemap Heatmap (`MarketHeatmap`)
+ * - Sector & Technical Filter Chips (Favorites, L1..Infra, Vol>$10M, Vol>$100M, RSI<30, RSI>70, Vol Breakout 2x)
+ * - Sortable Column Headers (Price, 24h %, 1h %, 24h Vol, Trades, ATR%) + BUY / SELL quick-trade handoff
  */
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
@@ -14,6 +13,7 @@ import {
   TextField,
   CircularProgress,
   IconButton,
+  Tooltip,
 } from '@mui/material';
 import TrendingUpIcon from '@mui/icons-material/TrendingUp';
 import TrendingDownIcon from '@mui/icons-material/TrendingDown';
@@ -25,10 +25,22 @@ import ShowChartIcon from '@mui/icons-material/ShowChart';
 import SignalCellularAltIcon from '@mui/icons-material/SignalCellularAlt';
 import StarIcon from '@mui/icons-material/Star';
 import StarBorderIcon from '@mui/icons-material/StarBorder';
-import coinCategories from '../../data/coinCategories.json';
+import TableRowsIcon from '@mui/icons-material/TableRows';
+import GridViewIcon from '@mui/icons-material/GridView';
+import BoltIcon from '@mui/icons-material/Bolt';
+import NotificationsActiveOutlinedIcon from '@mui/icons-material/NotificationsActiveOutlined';
 import { useMarketStream } from '../../context/MarketStreamContext';
 import { ALL_TIMEFRAMES } from '../../services/providers/providerConfig';
 import { subscribeOrderBook, fetchFuturesIntel } from '../../services/marketIntelClient';
+import {
+  SCREENER_SECTORS,
+  getCoinCategory,
+  subscribeScreenerUpdates,
+  syncScreenerSnapshot,
+  buildEnrichedScreenerPayload,
+} from '../../services/screenerClient';
+import MarketHeatmap from './MarketHeatmap';
+import ConfluenceMatrix from './ConfluenceMatrix';
 import './MarketData.css';
 
 /* ─────────────────────────── helpers ─────────────────────────── */
@@ -59,58 +71,16 @@ const fmtVol = (n) => {
   if (!Number.isFinite(num) || num < 0) return 'Unavailable';
   if (num >= 1e9) return `$${(num / 1e9).toFixed(2)}B`;
   if (num >= 1e6) return `$${(num / 1e6).toFixed(2)}M`;
-  if (num >= 1e3) return `$${(num / 1e3).toFixed(2)}K`;
+  if (num >= 1e3) return `$${(num / 1e3).toFixed(1)}K`;
   return `$${num.toFixed(2)}`;
 };
 
-const getCoinSector = (baseAsset) => {
-  if (!baseAsset) return 'Spot';
-  return coinCategories[String(baseAsset).toUpperCase()] || 'Spot';
-};
-
-/**
- * Plots a 100% real 24h OHLC range path:
- * Bullish day: Open -> Low -> High -> Last
- * Bearish day: Open -> High -> Low -> Last
- */
-const renderOhlcRangePath = (coin) => {
-  const open = Number(coin.openPrice);
-  const high = Number(coin.highPrice);
-  const low = Number(coin.lowPrice);
-  const last = Number(coin.price);
-
-  if (!Number.isFinite(last) || last <= 0) {
-    return <span style={{ fontSize: '0.68rem', color: 'var(--text-secondary)' }}>—</span>;
-  }
-
-  const o = Number.isFinite(open) && open > 0 ? open : last;
-  const h = Number.isFinite(high) && high > 0 ? Math.max(high, o, last) : Math.max(o, last);
-  const l = Number.isFinite(low) && low > 0 ? Math.min(low, o, last) : Math.min(o, last);
-
-  const points = last >= o ? [o, l, h, last] : [o, h, l, last];
-  const range = h - l;
-  const svgPoints = points
-    .map((p, idx) => {
-      const x = (idx / (points.length - 1)) * 60;
-      const y = range > 0 ? 18 - ((p - l) / range) * 16 : 10;
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(' ');
-
-  const color = coin.priceChangePercent >= 0 ? 'var(--neon-green)' : 'var(--accent-negative)';
-
-  return (
-    <svg width="60" height="20" className="sparkline-svg" style={{ overflow: 'visible' }}>
-      <polyline
-        fill="none"
-        stroke={color}
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        points={svgPoints}
-      />
-    </svg>
-  );
+const fmtTrades = (n) => {
+  if (n === null || n === undefined || !Number.isFinite(Number(n))) return '—';
+  const num = Number(n);
+  if (num >= 1e6) return `${(num / 1e6).toFixed(2)}M`;
+  if (num >= 1e3) return `${(num / 1e3).toFixed(1)}K`;
+  return num.toLocaleString();
 };
 
 /**
@@ -274,6 +244,8 @@ function MarketData({
   favorites,
   onToggleFavorite,
   onQuickTrade,
+  onOpenAlerts,
+  externalTimeframe,
 }) {
   const {
     availableCoins: streamCoins,
@@ -281,6 +253,7 @@ function MarketData({
     tickersList,
     connectionState,
     activeProvider,
+    fetchCandles,
     fetchAnalysis,
     subscribeKline,
   } = useMarketStream();
@@ -291,22 +264,103 @@ function MarketData({
   const [timeframe, setTimeframe] = useState('1h');
   const [inputValue, setInputValue] = useState('');
   const [selectedCoin, setSelectedCoin] = useState(null);
-  const [marketType, setMarketType] = useState('gainers');
+
+  // Screener View & Filter State
+  const [screenerDisplayMode, setScreenerDisplayMode] = useState('table'); // 'table' | 'heatmap'
+  const [marketType, setMarketType] = useState('hotCoins'); // 'hotCoins' | 'gainers' | 'losers' | 'strategy'
+  const [selectedSector, setSelectedSector] = useState('All'); // 'All' | 'Favorites' | sector
+  const [techFilters, setTechFilters] = useState({
+    vol10m: false,
+    vol100m: false,
+    rsiOversold: false,
+    rsiOverbought: false,
+    volBreakout: false,
+  });
+  const [sortConfig, setSortConfig] = useState({ key: 'quoteVolume', dir: 'desc' });
+  const [screenerTick, setScreenerTick] = useState(0);
+
   const [analysis, setAnalysis] = useState(null);
   const [analysisLoading, setAnalysisLoading] = useState(true);
-  const [spreadInfo, setSpreadInfo] = useState({ loading: true, spreadBps: null, spreadUsd: null, source: '' });
-  const [fundingInfo, setFundingInfo] = useState({ loading: true, available: false, ratePct: null, isSpotOnly: false, reason: '' });
+  const [spreadInfo, setSpreadInfo] = useState({
+    loading: true,
+    spreadBps: null,
+    spreadUsd: null,
+    source: '',
+  });
+  const [fundingInfo, setFundingInfo] = useState({
+    loading: true,
+    available: false,
+    ratePct: null,
+    isSpotOnly: false,
+    reason: '',
+  });
   const lastLiveRefreshRef = useRef(0);
   const lastSpreadEmitRef = useRef(0);
 
   const TABS = [
+    { id: 'hotCoins', label: 'Top Vol', icon: <WhatshotIcon sx={{ fontSize: 15 }} /> },
     { id: 'gainers', label: 'Gainers', icon: <TrendingUpIcon sx={{ fontSize: 15 }} /> },
     { id: 'losers', label: 'Losers', icon: <TrendingDownIcon sx={{ fontSize: 15 }} /> },
-    { id: 'hotCoins', label: 'Hot', icon: <WhatshotIcon sx={{ fontSize: 15 }} /> },
     { id: 'strategy', label: '24h Momentum', icon: <AssessmentIcon sx={{ fontSize: 15 }} /> },
   ];
 
   const TF = ALL_TIMEFRAMES;
+
+  // Respond to external timeframe or CommandPalette custom events
+  useEffect(() => {
+    if (externalTimeframe && ALL_TIMEFRAMES.includes(externalTimeframe)) {
+      setTimeframe(externalTimeframe);
+    }
+  }, [externalTimeframe]);
+
+  useEffect(() => {
+    const onCommand = (e) => {
+      const detail = e?.detail || {};
+      if (detail.action === 'toggle-heatmap') {
+        setScreenerDisplayMode((prev) => (prev === 'heatmap' ? 'table' : 'heatmap'));
+      } else if (detail.action === 'set-heatmap') {
+        setScreenerDisplayMode('heatmap');
+      } else if (detail.action === 'set-table') {
+        setScreenerDisplayMode('table');
+      } else if (detail.action === 'set-timeframe' && ALL_TIMEFRAMES.includes(detail.timeframe)) {
+        setTimeframe(detail.timeframe);
+      }
+    };
+    window.addEventListener('eclipvion:command', onCommand);
+    return () => window.removeEventListener('eclipvion:command', onCommand);
+  }, []);
+
+  // Subscribe to progressive Top-100 Screener updates & trigger sync
+  useEffect(() => {
+    const unsub = subscribeScreenerUpdates((ts) => {
+      setScreenerTick(ts);
+    });
+    return unsub;
+  }, []);
+
+  useEffect(() => {
+    if (!tickersList || tickersList.length === 0) return undefined;
+    syncScreenerSnapshot({
+      tickersList,
+      tickersMap,
+      activeProvider,
+      fetchCandles,
+      force: false,
+    });
+
+    const timer = setInterval(() => {
+      syncScreenerSnapshot({
+        tickersList,
+        tickersMap,
+        activeProvider,
+        fetchCandles,
+        force: false,
+      });
+    }, 22000);
+
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tickersList.length, activeProvider, fetchCandles]);
 
   const highlightMatch = (text, query) => {
     if (!query) return text;
@@ -348,45 +402,137 @@ function MarketData({
   const baseAsset = selectedCoin?.baseAsset || activeSymbol.replace(/USDT$/, '');
   const liveTicker = tickersMap[activeSymbol] || null;
 
-  // Real Volume Rank Map across all USDT pairs
+  // Enriched Screener Payload (merges live tickers + Top-100 1h indicators)
+  const screenerPayload = useMemo(
+    () => buildEnrichedScreenerPayload(tickersList, activeProvider),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tickersList, activeProvider, screenerTick]
+  );
+
   const volumeRankMap = useMemo(() => {
-    const sorted = [...tickersList].sort((a, b) => (b.quoteVolume || 0) - (a.quoteVolume || 0));
     const ranks = {};
-    for (let i = 0; i < sorted.length; i++) {
-      ranks[sorted[i].symbol] = i + 1;
+    const list = screenerPayload.items;
+    for (let i = 0; i < list.length; i += 1) {
+      ranks[list[i].symbol] = list[i].rank;
     }
     return ranks;
-  }, [tickersList]);
+  }, [screenerPayload.items]);
 
-  // Real Screener Views (Gainers / Losers / Hot Volume / 24h Range Position Momentum)
-  const marketScreener = useMemo(() => {
-    if (!tickersList || tickersList.length === 0) {
-      return { gainers: [], losers: [], hotCoins: [], strategy: [] };
+  const handlePresetTabClick = (tabId) => {
+    setMarketType(tabId);
+    if (tabId === 'gainers') {
+      setSortConfig({ key: 'priceChangePercent', dir: 'desc' });
+    } else if (tabId === 'losers') {
+      setSortConfig({ key: 'priceChangePercent', dir: 'asc' });
+    } else {
+      setSortConfig({ key: 'quoteVolume', dir: 'desc' });
+    }
+  };
+
+  const handleColumnSort = (colKey) => {
+    setSortConfig((prev) => {
+      if (prev.key === colKey) {
+        return { key: colKey, dir: prev.dir === 'desc' ? 'asc' : 'desc' };
+      }
+      return { key: colKey, dir: 'desc' };
+    });
+  };
+
+  const toggleTechFilter = (filterKey) => {
+    setTechFilters((prev) => {
+      const next = { ...prev, [filterKey]: !prev[filterKey] };
+      if (filterKey === 'vol100m' && next.vol100m) next.vol10m = false;
+      if (filterKey === 'vol10m' && next.vol10m) next.vol100m = false;
+      if (filterKey === 'rsiOversold' && next.rsiOversold) next.rsiOverbought = false;
+      if (filterKey === 'rsiOverbought' && next.rsiOverbought) next.rsiOversold = false;
+      return next;
+    });
+  };
+
+  const hasActiveFilters =
+    selectedSector !== 'All' ||
+    techFilters.vol10m ||
+    techFilters.vol100m ||
+    techFilters.rsiOversold ||
+    techFilters.rsiOverbought ||
+    techFilters.volBreakout;
+
+  const clearAllFilters = () => {
+    setSelectedSector('All');
+    setTechFilters({
+      vol10m: false,
+      vol100m: false,
+      rsiOversold: false,
+      rsiOverbought: false,
+      volBreakout: false,
+    });
+  };
+
+  const filteredAndSortedRows = useMemo(() => {
+    let rows = screenerPayload.items;
+    if (!rows || rows.length === 0) return [];
+
+    // 1. Preset scope
+    if (marketType === 'strategy') {
+      rows = rows.filter((c) => c.quoteVolume >= 500000);
     }
 
-    const enriched = tickersList.map((t) => {
-      const span = t.highPrice - t.lowPrice;
-      const closePos = span > 0 ? (t.price - t.lowPrice) / span : 0.5;
-      const momentumBias =
-        t.priceChangePercent >= 0 && closePos >= 0.5 ? 'LONG' : 'SHORT';
-      return {
-        ...t,
-        change: t.priceChangePercent,
-        volume: t.quoteVolume,
-        strategy: momentumBias,
-      };
+    // 2. Sector / Favorites filter
+    if (selectedSector === 'Favorites') {
+      const favSet = new Set(favorites || []);
+      rows = rows.filter((c) => favSet.has(c.baseAsset));
+    } else if (selectedSector && selectedSector !== 'All') {
+      rows = rows.filter((c) => c.category === selectedSector);
+    }
+
+    // 3. Technical & Volume filters
+    if (techFilters.vol100m) {
+      rows = rows.filter((c) => (Number(c.quoteVolume) || 0) >= 100000000);
+    } else if (techFilters.vol10m) {
+      rows = rows.filter((c) => (Number(c.quoteVolume) || 0) >= 10000000);
+    }
+    if (techFilters.rsiOversold) {
+      rows = rows.filter(
+        (c) => c.indicatorStatus === 'READY' && c.rsi14 !== null && c.rsi14 < 30
+      );
+    }
+    if (techFilters.rsiOverbought) {
+      rows = rows.filter(
+        (c) => c.indicatorStatus === 'READY' && c.rsi14 !== null && c.rsi14 > 70
+      );
+    }
+    if (techFilters.volBreakout) {
+      rows = rows.filter((c) => c.indicatorStatus === 'READY' && c.volumeBreakout === true);
+    }
+
+    // 4. Sort column (always push null/missing values to bottom)
+    const { key, dir } = sortConfig;
+    const mult = dir === 'asc' ? 1 : -1;
+
+    const sorted = [...rows].sort((a, b) => {
+      const va = a[key];
+      const vb = b[key];
+      const aValid = va !== null && va !== undefined && Number.isFinite(Number(va));
+      const bValid = vb !== null && vb !== undefined && Number.isFinite(Number(vb));
+      if (!aValid && !bValid) return (a.rank || 9999) - (b.rank || 9999);
+      if (!aValid) return 1;
+      if (!bValid) return -1;
+      const diff = Number(va) - Number(vb);
+      if (diff !== 0) return diff * mult;
+      return (a.rank || 9999) - (b.rank || 9999);
     });
 
-    return {
-      gainers: [...enriched].sort((a, b) => b.change - a.change).slice(0, 20),
-      losers: [...enriched].sort((a, b) => a.change - b.change).slice(0, 20),
-      hotCoins: [...enriched].sort((a, b) => b.volume - a.volume).slice(0, 20),
-      strategy: [...enriched]
-        .filter((c) => c.volume >= 500000)
-        .sort((a, b) => b.volume - a.volume)
-        .slice(0, 20),
-    };
-  }, [tickersList]);
+    // Keep DOM nimble while exposing broad screener depth
+    return hasActiveFilters ? sorted.slice(0, 120) : sorted.slice(0, 80);
+  }, [
+    screenerPayload.items,
+    marketType,
+    selectedSector,
+    favorites,
+    techFilters,
+    sortConfig,
+    hasActiveFilters,
+  ]);
 
   // Load real 500-candle OHLCV Technical Analysis + live Kline updates for selected coin
   useEffect(() => {
@@ -429,7 +575,13 @@ function MarketData({
     let active = true;
     lastSpreadEmitRef.current = 0;
     setSpreadInfo({ loading: true, spreadBps: null, spreadUsd: null, source: '' });
-    setFundingInfo({ loading: true, available: false, ratePct: null, isSpotOnly: false, reason: '' });
+    setFundingInfo({
+      loading: true,
+      available: false,
+      ratePct: null,
+      isSpotOnly: false,
+      reason: '',
+    });
 
     const unsubBook = subscribeOrderBook(activeSymbol, (book) => {
       if (!active || !book) return;
@@ -489,6 +641,18 @@ function MarketData({
     };
   }, [activeSymbol]);
 
+  const handleSelectCoinRow = (coinObj) => {
+    if (!coinObj) return;
+    const found = availableCoins.find((c) => c.symbol === coinObj.symbol) || {
+      symbol: coinObj.symbol,
+      baseAsset: coinObj.baseAsset || String(coinObj.symbol).replace(/USDT$/, ''),
+      quoteAsset: 'USDT',
+    };
+    setSelectedCoin(found);
+    if (onCoinSelect) onCoinSelect(found);
+    if (onCoinSelChange) onCoinSelChange(found.baseAsset);
+  };
+
   const isStreamLoading =
     !liveTicker && (connectionState === 'CONNECTING' || connectionState === 'RECONNECTING');
 
@@ -522,11 +686,10 @@ function MarketData({
     );
   }
 
-  const currentData = marketScreener[marketType] || [];
   const isStrategy = marketType === 'strategy';
   const pctNum = Number(liveTicker.priceChangePercent) || 0;
   const volRank = volumeRankMap[activeSymbol];
-  const sector = getCoinSector(baseAsset);
+  const sector = getCoinCategory(baseAsset);
 
   const summary = analysis?.summary || null;
   const totalVotes = summary ? Math.max(1, summary.total) : 1;
@@ -582,6 +745,22 @@ function MarketData({
 
   const pivots = analysis?.pivots || null;
   const sparkCloses = analysis?.series?.sparklineCloses || null;
+  const { meta: screenerMeta } = screenerPayload;
+  const progressPct =
+    screenerMeta.topScopeCount > 0
+      ? Math.min(100, Math.round((screenerMeta.readyCount / screenerMeta.topScopeCount) * 100))
+      : 0;
+
+  const renderSortArrow = (colKey) => {
+    if (sortConfig.key !== colKey) {
+      return <span className="md-sort-arrow idle">↕</span>;
+    }
+    return (
+      <span className="md-sort-arrow active">
+        {sortConfig.dir === 'desc' ? '↓' : '↑'}
+      </span>
+    );
+  };
 
   return (
     <div className="md-shell">
@@ -613,6 +792,21 @@ function MarketData({
                   )}
                 </IconButton>
               )}
+              {onOpenAlerts && (
+                <Tooltip title={`Set Price / RSI Alert for ${baseAsset}/USDT`}>
+                  <IconButton
+                    size="small"
+                    onClick={() => onOpenAlerts(activeSymbol)}
+                    sx={{
+                      color: 'var(--neon-cyan)',
+                      p: 0.4,
+                      '&:hover': { bgcolor: 'rgba(0,229,255,0.1)' },
+                    }}
+                  >
+                    <NotificationsActiveOutlinedIcon sx={{ fontSize: 17 }} />
+                  </IconButton>
+                </Tooltip>
+              )}
             </div>
           )}
         </div>
@@ -626,7 +820,7 @@ function MarketData({
 
       {/* ── SPLIT LAYOUT CONTENT ── */}
       <div className="md-content-split">
-        {/* ── LEFT PANE: Selected Coin Overview & Real OHLCV Analysis ── */}
+        {/* ── LEFT PANE: Selected Coin Overview, TA Gauge & 5-TF Confluence Matrix ── */}
         <div className="md-left-pane">
           {/* Search + Timeframe */}
           <div className="md-controls">
@@ -747,9 +941,7 @@ function MarketData({
             </div>
             <div className="md-stat-card">
               <span className="md-stat-label">Volume Rank</span>
-              <span className="md-stat-value">
-                {volRank ? `#${volRank}` : 'Unavailable'}
-              </span>
+              <span className="md-stat-value">{volRank ? `#${volRank}` : 'Unavailable'}</span>
             </div>
             <div className="md-stat-card">
               <span className="md-stat-label">24h Trades</span>
@@ -765,9 +957,15 @@ function MarketData({
                 {sector}
               </span>
             </div>
-            <div className="md-stat-card" title={spreadInfo.source ? `Source: ${spreadInfo.source}` : undefined}>
+            <div
+              className="md-stat-card"
+              title={spreadInfo.source ? `Source: ${spreadInfo.source}` : undefined}
+            >
               <span className="md-stat-label">Spread (BPS)</span>
-              <span className="md-stat-value" style={{ color: 'var(--neon-cyan)', fontSize: '0.86rem' }}>
+              <span
+                className="md-stat-value"
+                style={{ color: 'var(--neon-cyan)', fontSize: '0.86rem' }}
+              >
                 {spreadInfo.loading
                   ? 'Loading…'
                   : spreadInfo.spreadBps !== null && spreadInfo.spreadBps !== undefined
@@ -807,7 +1005,10 @@ function MarketData({
                 {sparkCloses && sparkCloses.length >= 2 ? (
                   renderSelectedSparkline(sparkCloses)
                 ) : (
-                  <span className="md-stat-value" style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                  <span
+                    className="md-stat-value"
+                    style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}
+                  >
                     {analysisLoading ? 'Loading…' : 'Insufficient data'}
                   </span>
                 )}
@@ -822,6 +1023,13 @@ function MarketData({
               </span>
             </div>
           </div>
+
+          {/* Multi-Timeframe Confluence Matrix (5m, 15m, 1h, 4h, 1d) */}
+          <ConfluenceMatrix
+            symbol={activeSymbol}
+            activeTimeframe={timeframe}
+            onSelectTimeframe={setTimeframe}
+          />
 
           {/* Real OHLCV Technical Analysis Gauge */}
           <div className="md-ta-card">
@@ -868,8 +1076,9 @@ function MarketData({
                   className="md-ta-signal-badge"
                   style={{
                     color: signalMeta.color,
-                    borderColor:
-                      signalMeta.color.startsWith('#') ? `${signalMeta.color}55` : signalMeta.color,
+                    borderColor: signalMeta.color.startsWith('#')
+                      ? `${signalMeta.color}55`
+                      : signalMeta.color,
                     background: 'rgba(255,255,255,0.03)',
                   }}
                 >
@@ -907,19 +1116,31 @@ function MarketData({
                   <div className="md-ta-extra-row">
                     <span className="lbl">Resistance 1 (R1)</span>
                     <span className="val high">
-                      {pivots ? `$${fmtPrice(pivots.r1)}` : analysisLoading ? 'Loading…' : 'Insufficient data'}
+                      {pivots
+                        ? `$${fmtPrice(pivots.r1)}`
+                        : analysisLoading
+                        ? 'Loading…'
+                        : 'Insufficient data'}
                     </span>
                   </div>
                   <div className="md-ta-extra-row">
                     <span className="lbl">Pivot Point (PP)</span>
                     <span className="val">
-                      {pivots ? `$${fmtPrice(pivots.pivot)}` : analysisLoading ? 'Loading…' : 'Insufficient data'}
+                      {pivots
+                        ? `$${fmtPrice(pivots.pivot)}`
+                        : analysisLoading
+                        ? 'Loading…'
+                        : 'Insufficient data'}
                     </span>
                   </div>
                   <div className="md-ta-extra-row">
                     <span className="lbl">Support 1 (S1)</span>
                     <span className="val low">
-                      {pivots ? `$${fmtPrice(pivots.s1)}` : analysisLoading ? 'Loading…' : 'Insufficient data'}
+                      {pivots
+                        ? `$${fmtPrice(pivots.s1)}`
+                        : analysisLoading
+                        ? 'Loading…'
+                        : 'Insufficient data'}
                     </span>
                   </div>
                 </div>
@@ -928,109 +1149,363 @@ function MarketData({
           </div>
         </div>
 
-        {/* ── RIGHT PANE: Market Screener Table ── */}
+        {/* ── RIGHT PANE: Pro Market Screener & Volume Treemap Heatmap ── */}
         <div className="md-right-pane">
-          <div className="md-tab-group">
-            {TABS.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                className={`md-tab ${marketType === t.id ? 'active' : ''}`}
-                onClick={() => setMarketType(t.id)}
-              >
-                {t.icon}
-                <span>{t.label}</span>
-              </button>
-            ))}
-          </div>
-
-          <div className="md-table-wrap">
-            <div className="md-table-head">
-              <span className="md-col-coin">Coin</span>
-              <span className="md-col-price">Price</span>
-              <span className="md-col-change">24h %</span>
-              <span className="md-col-trend">24h Path</span>
-              <span className="md-col-hilo">24h High / Low</span>
-              <span className="md-col-cat">{isStrategy ? '24h Bias' : 'Sector'}</span>
-              <span className="md-col-action">Trade</span>
-            </div>
-
-            <div className="md-table-body">
-              {currentData.map((coin, i) => (
-                <div
-                  key={coin.symbol || i}
-                  className={`md-table-row ${activeSymbol === coin.symbol ? 'selected' : ''}`}
+          {/* Row 1: Preset Tabs + Table / Heatmap View Mode Toggle */}
+          <div className="md-screener-topbar">
+            <div className="md-tab-group">
+              {TABS.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  className={`md-tab ${marketType === t.id && screenerDisplayMode === 'table' ? 'active' : ''}`}
                   onClick={() => {
-                    const found = availableCoins.find((c) => c.symbol === coin.symbol) || {
-                      symbol: coin.symbol,
-                      baseAsset: coin.baseAsset,
-                      quoteAsset: 'USDT',
-                    };
-                    setSelectedCoin(found);
-                    if (onCoinSelect) onCoinSelect(found);
-                    if (onCoinSelChange) onCoinSelChange(found.baseAsset);
+                    setScreenerDisplayMode('table');
+                    handlePresetTabClick(t.id);
                   }}
                 >
-                  <span className="md-row-coin">
-                    <span className="md-row-rank">#{String(i + 1).padStart(2, '0')}</span>
-                    <span className="md-row-name">{coin.baseAsset}</span>
-                  </span>
-
-                  <span className="md-row-price">${fmtPrice(coin.price)}</span>
-
-                  <span className={`md-row-change ${coin.change >= 0 ? 'pos' : 'neg'}`}>
-                    {coin.change >= 0 ? '+' : ''}
-                    {Number(coin.change).toFixed(2)}%
-                  </span>
-
-                  <span className="md-row-trend">{renderOhlcRangePath(coin)}</span>
-
-                  <span className="md-row-hilo">
-                    <span className="high">${fmtPrice(coin.highPrice)}</span>
-                    <span className="divider">/</span>
-                    <span className="low">${fmtPrice(coin.lowPrice)}</span>
-                  </span>
-
-                  <span className="md-row-cat">
-                    {isStrategy ? (
-                      <span
-                        className={`md-row-strategy ${
-                          coin.strategy === 'LONG' ? 'long' : 'short'
-                        }`}
-                      >
-                        {coin.strategy}
-                      </span>
-                    ) : (
-                      <span className="cat-badge">{getCoinSector(coin.baseAsset)}</span>
-                    )}
-                  </span>
-
-                  <span className="md-row-action">
-                    <button
-                      type="button"
-                      className="md-btn-buy"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (onQuickTrade) onQuickTrade(coin, 'BUY', coin.price);
-                      }}
-                    >
-                      BUY
-                    </button>
-                    <button
-                      type="button"
-                      className="md-btn-sell"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (onQuickTrade) onQuickTrade(coin, 'SELL', coin.price);
-                      }}
-                    >
-                      SELL
-                    </button>
-                  </span>
-                </div>
+                  {t.icon}
+                  <span>{t.label}</span>
+                </button>
               ))}
             </div>
+
+            <div className="md-view-toggle-pill">
+              <button
+                type="button"
+                className={`md-view-btn ${screenerDisplayMode === 'table' ? 'active' : ''}`}
+                onClick={() => setScreenerDisplayMode('table')}
+              >
+                <TableRowsIcon sx={{ fontSize: 15 }} />
+                <span>Table</span>
+              </button>
+              <button
+                type="button"
+                className={`md-view-btn ${screenerDisplayMode === 'heatmap' ? 'active' : ''}`}
+                onClick={() => setScreenerDisplayMode('heatmap')}
+              >
+                <GridViewIcon sx={{ fontSize: 15 }} />
+                <span>Volume Heatmap</span>
+              </button>
+            </div>
           </div>
+
+          {/* Row 2: Sector & Technical Filter Chips (Table Mode) */}
+          {screenerDisplayMode === 'table' && (
+            <>
+              <div className="md-filter-strip">
+                <button
+                  type="button"
+                  className={`md-filter-chip ${selectedSector === 'All' ? 'active' : ''}`}
+                  onClick={() => setSelectedSector('All')}
+                >
+                  All
+                </button>
+                <button
+                  type="button"
+                  className={`md-filter-chip fav ${selectedSector === 'Favorites' ? 'active' : ''}`}
+                  onClick={() =>
+                    setSelectedSector((prev) => (prev === 'Favorites' ? 'All' : 'Favorites'))
+                  }
+                >
+                  ★ Favorites
+                </button>
+                {SCREENER_SECTORS.filter((s) => s !== 'All').map((sec) => (
+                  <button
+                    key={sec}
+                    type="button"
+                    className={`md-filter-chip ${selectedSector === sec ? 'active' : ''}`}
+                    onClick={() => setSelectedSector((prev) => (prev === sec ? 'All' : sec))}
+                  >
+                    {sec}
+                  </button>
+                ))}
+              </div>
+
+              <div className="md-filter-strip tech-row">
+                <button
+                  type="button"
+                  className={`md-filter-chip tech ${techFilters.vol10m ? 'active' : ''}`}
+                  onClick={() => toggleTechFilter('vol10m')}
+                >
+                  Vol &gt; $10M
+                </button>
+                <button
+                  type="button"
+                  className={`md-filter-chip tech ${techFilters.vol100m ? 'active' : ''}`}
+                  onClick={() => toggleTechFilter('vol100m')}
+                >
+                  Vol &gt; $100M
+                </button>
+                <button
+                  type="button"
+                  className={`md-filter-chip tech bull ${techFilters.rsiOversold ? 'active' : ''}`}
+                  onClick={() => toggleTechFilter('rsiOversold')}
+                  title="Top-100 1h RSI(14) < 30"
+                >
+                  RSI &lt; 30
+                </button>
+                <button
+                  type="button"
+                  className={`md-filter-chip tech bear ${techFilters.rsiOverbought ? 'active' : ''}`}
+                  onClick={() => toggleTechFilter('rsiOverbought')}
+                  title="Top-100 1h RSI(14) > 70"
+                >
+                  RSI &gt; 70
+                </button>
+                <button
+                  type="button"
+                  className={`md-filter-chip tech accent ${techFilters.volBreakout ? 'active' : ''}`}
+                  onClick={() => toggleTechFilter('volBreakout')}
+                  title="Top-100 Closed 1h Volume >= 2x 20-period SMA"
+                >
+                  <BoltIcon sx={{ fontSize: 13 }} /> Vol Breakout (2x)
+                </button>
+
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    className="md-filter-chip clear"
+                    onClick={clearAllFilters}
+                  >
+                    Reset Filters
+                  </button>
+                )}
+
+                <div className="md-scope-status">
+                  <span>
+                    1h Indicators (Top-100 Vol):{' '}
+                    <strong style={{ color: 'var(--neon-cyan)' }}>
+                      {screenerMeta.readyCount}/{screenerMeta.topScopeCount}
+                    </strong>
+                  </span>
+                  {screenerMeta.readyCount < screenerMeta.topScopeCount && (
+                    <span className="md-scope-bar">
+                      <span
+                        className="md-scope-bar-fill"
+                        style={{ width: `${progressPct}%` }}
+                      />
+                    </span>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
+
+          {/* Main Screener Content:Volume Heatmap OR Sortable Table */}
+          {screenerDisplayMode === 'heatmap' ? (
+            <MarketHeatmap
+              items={screenerPayload.items}
+              activeSymbol={activeSymbol}
+              onSelectCoin={handleSelectCoinRow}
+              selectedSector={selectedSector === 'Favorites' ? 'All' : selectedSector}
+              onSelectSector={setSelectedSector}
+              sourceLabel={screenerMeta.source || activeProvider}
+              updatedAt={screenerMeta.updatedAt}
+              readyCount={screenerMeta.readyCount}
+              topScopeCount={screenerMeta.topScopeCount}
+            />
+          ) : (
+            <div className="md-table-wrap">
+              <div className="md-table-scroll-x">
+                <div className="md-table-head">
+                  <span className="md-col-coin">Coin / Sector</span>
+                  <button
+                    type="button"
+                    className={`md-th-sort ${sortConfig.key === 'price' ? 'sorted' : ''}`}
+                    onClick={() => handleColumnSort('price')}
+                  >
+                    Price {renderSortArrow('price')}
+                  </button>
+                  <button
+                    type="button"
+                    className={`md-th-sort ${
+                      sortConfig.key === 'priceChangePercent' ? 'sorted' : ''
+                    }`}
+                    onClick={() => handleColumnSort('priceChangePercent')}
+                  >
+                    24h % {renderSortArrow('priceChangePercent')}
+                  </button>
+                  <button
+                    type="button"
+                    className={`md-th-sort ${sortConfig.key === 'change1hPct' ? 'sorted' : ''}`}
+                    onClick={() => handleColumnSort('change1hPct')}
+                    title="Real 1h % from 1h candles (Top-100 liquid pairs)"
+                  >
+                    1h % {renderSortArrow('change1hPct')}
+                  </button>
+                  <button
+                    type="button"
+                    className={`md-th-sort ${sortConfig.key === 'quoteVolume' ? 'sorted' : ''}`}
+                    onClick={() => handleColumnSort('quoteVolume')}
+                  >
+                    24h Vol {renderSortArrow('quoteVolume')}
+                  </button>
+                  <button
+                    type="button"
+                    className={`md-th-sort ${sortConfig.key === 'count' ? 'sorted' : ''}`}
+                    onClick={() => handleColumnSort('count')}
+                  >
+                    Trades {renderSortArrow('count')}
+                  </button>
+                  <button
+                    type="button"
+                    className={`md-th-sort ${sortConfig.key === 'atrPct' ? 'sorted' : ''}`}
+                    onClick={() => handleColumnSort('atrPct')}
+                    title="1h ATR(14) % & RSI(14) — Top-100 liquid pairs"
+                  >
+                    ATR% / RSI {renderSortArrow('atrPct')}
+                  </button>
+                  <span className="md-col-action" style={{ textAlign: 'right' }}>
+                    Trade
+                  </span>
+                </div>
+
+                <div className="md-table-body">
+                  {filteredAndSortedRows.length === 0 ? (
+                    <div className="md-empty-rows">
+                      {screenerMeta.isComputing &&
+                      (techFilters.rsiOversold ||
+                        techFilters.rsiOverbought ||
+                        techFilters.volBreakout)
+                        ? `Scanning Top-100 1h OHLCV indicators (${screenerMeta.readyCount}/${screenerMeta.topScopeCount})…`
+                        : 'No USDT pairs currently match the selected filters.'}
+                    </div>
+                  ) : (
+                    filteredAndSortedRows.map((coin, i) => {
+                      const outsideTop100 = coin.indicatorStatus === 'OUTSIDE_TOP_100';
+                      const indTooltip = outsideTop100
+                        ? 'Indicator not calculated (Outside Top-100 24h Volume)'
+                        : coin.indicatorStatus === 'LOADING'
+                        ? 'Computing real 1h OHLCV indicators…'
+                        : coin.rsi14 !== null
+                        ? `1h RSI(14): ${coin.rsi14.toFixed(1)} | ATR%: ${
+                            coin.atrPct !== null ? `${coin.atrPct.toFixed(2)}%` : '—'
+                          }${coin.volumeRatio ? ` | Vol: ${coin.volumeRatio}x SMA20` : ''}`
+                        : 'Insufficient candle history';
+
+                      return (
+                        <div
+                          key={coin.symbol || i}
+                          className={`md-table-row ${
+                            activeSymbol === coin.symbol ? 'selected' : ''
+                          }`}
+                          onClick={() => handleSelectCoinRow(coin)}
+                        >
+                          <span className="md-row-coin">
+                            <span className="md-row-rank">
+                              #{String(coin.rank || i + 1).padStart(2, '0')}
+                            </span>
+                            <span className="md-row-name">{coin.baseAsset}</span>
+                            {isStrategy ? (
+                              <span
+                                className={`md-row-strategy ${
+                                  coin.strategy === 'LONG' ? 'long' : 'short'
+                                }`}
+                              >
+                                {coin.strategy}
+                              </span>
+                            ) : (
+                              <span className="cat-badge">{coin.category}</span>
+                            )}
+                            {coin.volumeBreakout && (
+                              <span className="md-breakout-pill" title="Closed 1h Vol >= 2x SMA20">
+                                2xV
+                              </span>
+                            )}
+                          </span>
+
+                          <span className="md-row-price">${fmtPrice(coin.price)}</span>
+
+                          <span
+                            className={`md-row-change ${
+                              coin.priceChangePercent >= 0 ? 'pos' : 'neg'
+                            }`}
+                          >
+                            {coin.priceChangePercent >= 0 ? '+' : ''}
+                            {Number(coin.priceChangePercent || 0).toFixed(2)}%
+                          </span>
+
+                          <span
+                            className={`md-row-change ${
+                              coin.change1hPct === null
+                                ? 'muted'
+                                : coin.change1hPct >= 0
+                                ? 'pos'
+                                : 'neg'
+                            }`}
+                            title={indTooltip}
+                          >
+                            {coin.change1hPct !== null && coin.change1hPct !== undefined
+                              ? `${coin.change1hPct >= 0 ? '+' : ''}${coin.change1hPct.toFixed(2)}%`
+                              : outsideTop100
+                              ? 'N/A'
+                              : '…'}
+                          </span>
+
+                          <span className="md-row-mono">{fmtVol(coin.quoteVolume)}</span>
+
+                          <span className="md-row-mono muted">{fmtTrades(coin.count)}</span>
+
+                          <span className="md-row-ind" title={indTooltip}>
+                            {outsideTop100 ? (
+                              <span className="md-ind-na">Not calc</span>
+                            ) : coin.indicatorStatus === 'LOADING' ? (
+                              <span className="md-ind-na">Loading…</span>
+                            ) : (
+                              <>
+                                <span className="md-ind-atr">
+                                  {coin.atrPct !== null ? `${coin.atrPct.toFixed(2)}%` : '—'}
+                                </span>
+                                {coin.rsi14 !== null && (
+                                  <span
+                                    className="md-ind-rsi"
+                                    style={{
+                                      color:
+                                        coin.rsi14 < 30
+                                          ? 'var(--neon-green)'
+                                          : coin.rsi14 > 70
+                                          ? 'var(--accent-negative)'
+                                          : 'var(--text-secondary)',
+                                    }}
+                                  >
+                                    R:{Math.round(coin.rsi14)}
+                                  </span>
+                                )}
+                              </>
+                            )}
+                          </span>
+
+                          <span className="md-row-action">
+                            <button
+                              type="button"
+                              className="md-btn-buy"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (onQuickTrade) onQuickTrade(coin, 'BUY', coin.price);
+                              }}
+                            >
+                              BUY
+                            </button>
+                            <button
+                              type="button"
+                              className="md-btn-sell"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (onQuickTrade) onQuickTrade(coin, 'SELL', coin.price);
+                              }}
+                            >
+                              SELL
+                            </button>
+                          </span>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

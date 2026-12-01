@@ -15,11 +15,16 @@ const {
 } = require('./providers/binanceFuturesProvider');
 const { createSqliteDb } = require('./db/sqlite');
 const { createPaperTradeEngine } = require('./services/paperTrade.engine');
+const { createScreenerService } = require('./services/screener.service');
+const { createAlertPushService } = require('./services/alertPush.service');
+const { createRateLimiter, createApiTokenAuth } = require('./middleware/security');
 const { createClientHub } = require('./ws/clientHub');
 const { createMarketRouter } = require('./routes/market.routes');
 const { createIntelligenceRouter } = require('./routes/intelligence.routes');
 const { createPortfolioRouter } = require('./routes/portfolio.routes');
 const { createSyncRouter } = require('./routes/sync.routes');
+const { createScreenerRouter } = require('./routes/screener.routes');
+const { createAlertsRouter } = require('./routes/alerts.routes');
 
 function buildCorsOptions(corsOrigin = env.CORS_ORIGIN) {
   if (!corsOrigin || corsOrigin === '*') {
@@ -50,6 +55,26 @@ function createApp(options = {}) {
       depthSyncService,
       symbolFilters: options.symbolFilters,
     });
+  const screenerService =
+    options.screenerService ||
+    createScreenerService({
+      upstreamManager,
+      taWorkerService,
+      concurrency: options.screenerConcurrency,
+      cacheTtlMs: options.screenerCacheTtlMs,
+    });
+  const alertPushService =
+    options.alertPushService ||
+    createAlertPushService({
+      sqliteDb,
+      upstreamManager,
+      screenerService,
+      vapidKeys: options.vapidKeys,
+      vapidPath: options.vapidPath,
+      vapidSubject: options.vapidSubject,
+      sendNotification: options.sendNotification,
+      taThrottleMs: options.alertTaThrottleMs,
+    });
 
   const app = express();
   app.disable('x-powered-by');
@@ -63,6 +88,22 @@ function createApp(options = {}) {
   app.use(cors(buildCorsOptions(options.corsOrigin)));
   app.use(express.json({ limit: '2mb' }));
 
+  app.use(
+    createRateLimiter({
+      maxPerMinute:
+        options.rateLimitMaxPerMin !== undefined
+          ? options.rateLimitMaxPerMin
+          : env.RATE_LIMIT_MAX_PER_MIN,
+    })
+  );
+  app.use(
+    createApiTokenAuth({
+      apiToken: options.apiToken !== undefined ? options.apiToken : env.API_TOKEN,
+      requireToken:
+        options.requireApiToken !== undefined ? options.requireApiToken : env.REQUIRE_API_TOKEN,
+    })
+  );
+
   // Expose core services on app.locals for downstream route extensions
   app.locals.upstreamManager = upstreamManager;
   app.locals.candleCache = candleCache;
@@ -72,6 +113,8 @@ function createApp(options = {}) {
   app.locals.futuresProvider = futuresProvider;
   app.locals.sqliteDb = sqliteDb;
   app.locals.paperTradeEngine = paperTradeEngine;
+  app.locals.screenerService = screenerService;
+  app.locals.alertPushService = alertPushService;
 
   app.use(
     '/api/v1/portfolio',
@@ -85,6 +128,7 @@ function createApp(options = {}) {
     createSyncRouter({
       sqliteDb,
       paperTradeEngine,
+      alertPushService,
     })
   );
   app.use(
@@ -95,7 +139,27 @@ function createApp(options = {}) {
       futuresProvider,
     })
   );
-  app.use('/api', createMarketRouter({ upstreamManager, candleCache, taWorkerService }));
+  app.use(
+    '/api/v1/screener',
+    createScreenerRouter({
+      screenerService,
+    })
+  );
+  app.use(
+    '/api/v1/alerts',
+    createAlertsRouter({
+      alertPushService,
+    })
+  );
+  app.use(
+    '/api',
+    createMarketRouter({
+      upstreamManager,
+      candleCache,
+      taWorkerService,
+      alertPushService,
+    })
+  );
 
   app.use((req, res) => {
     res.status(404).json({
@@ -126,6 +190,9 @@ function createServer(options = {}) {
   const ownsTradesBuffer = !options.tradesBufferService;
   const ownsSqliteDb = !options.sqliteDb;
   const ownsPaperEngine = !options.paperTradeEngine;
+  const ownsScreenerService = !options.screenerService;
+  const ownsAlertPushService = !options.alertPushService;
+
   const depthSyncService =
     options.depthSyncService || createDepthSyncService({ upstreamManager });
   const tradesBufferService =
@@ -139,6 +206,26 @@ function createServer(options = {}) {
       upstreamManager,
       depthSyncService,
       symbolFilters: options.symbolFilters,
+    });
+  const screenerService =
+    options.screenerService ||
+    createScreenerService({
+      upstreamManager,
+      taWorkerService,
+      concurrency: options.screenerConcurrency,
+      cacheTtlMs: options.screenerCacheTtlMs,
+    });
+  const alertPushService =
+    options.alertPushService ||
+    createAlertPushService({
+      sqliteDb,
+      upstreamManager,
+      screenerService,
+      vapidKeys: options.vapidKeys,
+      vapidPath: options.vapidPath,
+      vapidSubject: options.vapidSubject,
+      sendNotification: options.sendNotification,
+      taThrottleMs: options.alertTaThrottleMs,
     });
 
   const startUpstream =
@@ -156,6 +243,8 @@ function createServer(options = {}) {
     futuresProvider,
     sqliteDb,
     paperTradeEngine,
+    screenerService,
+    alertPushService,
   });
 
   const server = http.createServer(app);
@@ -165,9 +254,14 @@ function createServer(options = {}) {
     depthSyncService,
     tradesBufferService,
     paperTradeEngine,
+    alertPushService,
     path: '/ws',
     batchIntervalMs: options.batchIntervalMs || env.TICKER_BATCH_INTERVAL_MS,
     intelBatchIntervalMs: options.intelBatchIntervalMs || 250,
+    maxClients: options.wsMaxClients || env.WS_MAX_CLIENTS,
+    apiToken: options.apiToken !== undefined ? options.apiToken : env.API_TOKEN,
+    requireApiToken:
+      options.requireApiToken !== undefined ? options.requireApiToken : env.REQUIRE_API_TOKEN,
   });
 
   let closed = false;
@@ -209,6 +303,12 @@ function createServer(options = {}) {
     closed = true;
 
     await clientHub.close();
+    if (ownsAlertPushService) {
+      await alertPushService.shutdown();
+    }
+    if (ownsScreenerService) {
+      screenerService.shutdown();
+    }
     if (ownsPaperEngine) {
       paperTradeEngine.shutdown();
     }
@@ -251,6 +351,8 @@ function createServer(options = {}) {
     futuresProvider,
     sqliteDb,
     paperTradeEngine,
+    screenerService,
+    alertPushService,
     listen,
     close,
   };
