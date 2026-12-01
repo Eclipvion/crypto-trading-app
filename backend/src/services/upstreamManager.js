@@ -63,6 +63,8 @@ class UpstreamManager extends EventEmitter {
     this.exchangeInfoInflight = null;
 
     this.klineRefCounts = new Map(); // 'BTCUSDT:1h' -> count
+    this.depthRefCounts = new Map(); // 'BTCUSDT' -> count
+    this.aggTradeRefCounts = new Map(); // 'BTCUSDT' -> count
     this.providerCooldownUntil = new Map(); // providerId -> epoch ms
 
     this.ws = null;
@@ -351,6 +353,72 @@ class UpstreamManager extends EventEmitter {
     );
   }
 
+  async _executePriorityFailover(methodName, ...args) {
+    const available = [];
+    const cooling = [];
+
+    for (const id of PROVIDER_PRIORITY) {
+      const provider = this.providers[id];
+      if (!provider || typeof provider[methodName] !== 'function') continue;
+      if (this.isProviderCoolingDown(id)) {
+        cooling.push(id);
+      } else {
+        available.push(id);
+      }
+    }
+
+    cooling.sort(
+      (a, b) => (this.providerCooldownUntil.get(a) || 0) - (this.providerCooldownUntil.get(b) || 0)
+    );
+    const candidates = available.length > 0 ? [...available, ...cooling] : cooling;
+    let lastError = null;
+
+    for (const providerId of candidates) {
+      const provider = this.providers[providerId];
+      try {
+        const result = await provider[methodName](...args);
+        this.providerCooldownUntil.delete(providerId);
+        this.lastUpdatedAt = Date.now();
+        return { result, source: providerId };
+      } catch (err) {
+        lastError = err;
+        this.recordProviderError(providerId, err);
+      }
+    }
+
+    throw lastError || new Error(`All upstream providers failed for ${methodName}`);
+  }
+
+  async fetchDepthSnapshotWithFailover(symbol, limit = 50) {
+    const normSymbol = normalizeSymbol(symbol);
+    const { result, source } = await this._executePriorityFailover(
+      'getDepthSnapshot',
+      normSymbol,
+      limit
+    );
+    return {
+      ...result,
+      symbol: normSymbol,
+      source: result?.source || source,
+      updatedAt: Number(result?.updatedAt) || Date.now(),
+    };
+  }
+
+  async fetchAggTradesWithFailover(symbol, limit = 80) {
+    const normSymbol = normalizeSymbol(symbol);
+    const { result, source } = await this._executePriorityFailover(
+      'getAggTrades',
+      normSymbol,
+      limit
+    );
+    return {
+      symbol: normSymbol,
+      trades: Array.isArray(result) ? result : [],
+      source,
+      updatedAt: Date.now(),
+    };
+  }
+
   _getActiveBinanceKlineStreams() {
     const streams = [];
     for (const [key, count] of this.klineRefCounts.entries()) {
@@ -363,10 +431,33 @@ class UpstreamManager extends EventEmitter {
     return streams;
   }
 
+  _getActiveBinanceDepthStreams() {
+    const streams = [];
+    for (const [sym, count] of this.depthRefCounts.entries()) {
+      if (count <= 0 || !sym) continue;
+      streams.push(`${sym.toLowerCase()}@depth@100ms`);
+    }
+    return streams;
+  }
+
+  _getActiveBinanceAggTradeStreams() {
+    const streams = [];
+    for (const [sym, count] of this.aggTradeRefCounts.entries()) {
+      if (count <= 0 || !sym) continue;
+      streams.push(`${sym.toLowerCase()}@aggTrade`);
+    }
+    return streams;
+  }
+
   _buildCombinedWsUrl(providerId) {
     const cfg = PROVIDERS[providerId] || PROVIDERS.binance;
     const base = cfg.wsBaseUrl.replace(/\/+$/, '');
-    const streams = ['!miniTicker@arr', ...this._getActiveBinanceKlineStreams()];
+    const streams = [
+      '!miniTicker@arr',
+      ...this._getActiveBinanceKlineStreams(),
+      ...this._getActiveBinanceDepthStreams(),
+      ...this._getActiveBinanceAggTradeStreams(),
+    ];
     const sep = base.includes('?') ? '&' : '?';
     return `${base}${sep}streams=${streams.join('/')}`;
   }
@@ -427,6 +518,96 @@ class UpstreamManager extends EventEmitter {
   getSubscriptionCount(symbol, interval = '1h') {
     const key = `${normalizeSymbol(symbol)}:${normalizeInterval(interval)}`;
     return this.klineRefCounts.get(key) || 0;
+  }
+
+  subscribeSymbolDepth(symbol) {
+    const normSymbol = normalizeSymbol(symbol);
+    if (!normSymbol) return 0;
+    const prev = this.depthRefCounts.get(normSymbol) || 0;
+    const next = prev + 1;
+    this.depthRefCounts.set(normSymbol, next);
+
+    if (prev === 0) {
+      const stream = `${normSymbol.toLowerCase()}@depth@100ms`;
+      this._sendWsJson(this.ws, {
+        method: 'SUBSCRIBE',
+        params: [stream],
+        id: ++this.wsReqId,
+      });
+    }
+
+    return next;
+  }
+
+  unsubscribeSymbolDepth(symbol) {
+    const normSymbol = normalizeSymbol(symbol);
+    if (!normSymbol) return 0;
+    const prev = this.depthRefCounts.get(normSymbol) || 0;
+    if (prev <= 0) return 0;
+
+    if (prev === 1) {
+      this.depthRefCounts.delete(normSymbol);
+      const stream = `${normSymbol.toLowerCase()}@depth@100ms`;
+      this._sendWsJson(this.ws, {
+        method: 'UNSUBSCRIBE',
+        params: [stream],
+        id: ++this.wsReqId,
+      });
+      return 0;
+    }
+
+    const next = prev - 1;
+    this.depthRefCounts.set(normSymbol, next);
+    return next;
+  }
+
+  getDepthSubscriptionCount(symbol) {
+    return this.depthRefCounts.get(normalizeSymbol(symbol)) || 0;
+  }
+
+  subscribeSymbolAggTrade(symbol) {
+    const normSymbol = normalizeSymbol(symbol);
+    if (!normSymbol) return 0;
+    const prev = this.aggTradeRefCounts.get(normSymbol) || 0;
+    const next = prev + 1;
+    this.aggTradeRefCounts.set(normSymbol, next);
+
+    if (prev === 0) {
+      const stream = `${normSymbol.toLowerCase()}@aggTrade`;
+      this._sendWsJson(this.ws, {
+        method: 'SUBSCRIBE',
+        params: [stream],
+        id: ++this.wsReqId,
+      });
+    }
+
+    return next;
+  }
+
+  unsubscribeSymbolAggTrade(symbol) {
+    const normSymbol = normalizeSymbol(symbol);
+    if (!normSymbol) return 0;
+    const prev = this.aggTradeRefCounts.get(normSymbol) || 0;
+    if (prev <= 0) return 0;
+
+    if (prev === 1) {
+      this.aggTradeRefCounts.delete(normSymbol);
+      const stream = `${normSymbol.toLowerCase()}@aggTrade`;
+      this._sendWsJson(this.ws, {
+        method: 'UNSUBSCRIBE',
+        params: [stream],
+        id: ++this.wsReqId,
+      });
+      return 0;
+    }
+
+    const next = prev - 1;
+    this.aggTradeRefCounts.set(normSymbol, next);
+    return next;
+  }
+
+  getAggTradeSubscriptionCount(symbol) {
+    return this.aggTradeRefCounts.get(normalizeSymbol(symbol)) || 0;
   }
 
   ingestWsPayload(rawPayload, providerId = this.wsProviderId || this.activeProvider || 'binance') {
@@ -538,6 +719,71 @@ class UpstreamManager extends EventEmitter {
         kline,
         source: providerId,
         updatedAt: now,
+      });
+      return;
+    }
+
+    if (
+      data &&
+      (data.e === 'depthUpdate' ||
+        (typeof parsed.stream === 'string' &&
+          parsed.stream.includes('@depth') &&
+          Array.isArray(data.b) &&
+          Array.isArray(data.a)))
+    ) {
+      const symFromStream =
+        typeof parsed.stream === 'string' ? parsed.stream.split('@')[0].toUpperCase() : '';
+      const sym = String(data.s || symFromStream || '').toUpperCase();
+      if (!sym) return;
+
+      if (Number(data.E) > 0) {
+        this._recordEventLatency(Number(data.E));
+      }
+      this.lastUpdatedAt = now;
+
+      this.emit('depthUpdate', {
+        symbol: sym,
+        U: Number(data.U),
+        u: Number(data.u),
+        b: Array.isArray(data.b) ? data.b : [],
+        a: Array.isArray(data.a) ? data.a : [],
+        E: Number(data.E) || now,
+        source: providerId,
+      });
+      return;
+    }
+
+    if (data && data.e === 'aggTrade') {
+      const sym = String(data.s || '').toUpperCase();
+      if (!sym) return;
+
+      if (Number(data.E) > 0) {
+        this._recordEventLatency(Number(data.E));
+      }
+      this.lastUpdatedAt = now;
+
+      const tradePrice = Number(data.p);
+      const existingTicker = this.tickersMap.get(sym);
+      if (existingTicker && Number.isFinite(tradePrice) && tradePrice > 0) {
+        existingTicker.price = tradePrice;
+        if (existingTicker.openPrice > 0) {
+          existingTicker.priceChangePercent =
+            ((tradePrice - existingTicker.openPrice) / existingTicker.openPrice) * 100;
+        }
+        existingTicker.updatedAt = now;
+      }
+
+      this.emit('aggTrade', {
+        symbol: sym,
+        a: data.a,
+        p: data.p,
+        q: data.q,
+        f: data.f,
+        l: data.l,
+        T: Number(data.T) || Number(data.E) || now,
+        E: Number(data.E) || now,
+        m: Boolean(data.m),
+        source: providerId,
       });
     }
   }

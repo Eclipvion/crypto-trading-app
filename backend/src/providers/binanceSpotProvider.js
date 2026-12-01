@@ -173,6 +173,76 @@ class BinanceSpotProvider {
     candles.sort((a, b) => a.time - b.time);
     return candles;
   }
+
+  async getDepthSnapshot(symbol, limit = 50) {
+    const normSymbol = normalizeSymbol(symbol);
+    const clampedLimit = Math.min(Math.max(1, Number(limit) || 50), 1000);
+    const url = `${this.baseUrl}/api/v3/depth?symbol=${encodeURIComponent(
+      normSymbol
+    )}&limit=${clampedLimit}`;
+
+    const { data } = await fetchJsonWithMetrics(url, {
+      providerId: this.id,
+      timeoutMs: this.timeoutMs,
+      fetchFn: this.fetchFn,
+      onLatency: this.onLatency,
+    });
+
+    return {
+      symbol: normSymbol,
+      lastUpdateId: Number(data?.lastUpdateId) || 0,
+      bids: Array.isArray(data?.bids) ? data.bids : [],
+      asks: Array.isArray(data?.asks) ? data.asks : [],
+      source: this.id,
+      updatedAt: Date.now(),
+    };
+  }
+
+  async getAggTrades(symbol, limit = 80) {
+    const normSymbol = normalizeSymbol(symbol);
+    const clampedLimit = Math.min(Math.max(1, Number(limit) || 80), 1000);
+    const url = `${this.baseUrl}/api/v3/aggTrades?symbol=${encodeURIComponent(
+      normSymbol
+    )}&limit=${clampedLimit}`;
+
+    const { data } = await fetchJsonWithMetrics(url, {
+      providerId: this.id,
+      timeoutMs: this.timeoutMs,
+      fetchFn: this.fetchFn,
+      onLatency: this.onLatency,
+    });
+
+    const rows = Array.isArray(data) ? data : [];
+    const now = Date.now();
+    const out = [];
+
+    for (const item of rows) {
+      if (!item) continue;
+      const price = Number(item.p);
+      const qty = Number(item.q);
+      if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(qty) || qty <= 0) continue;
+
+      const isBuyerMaker = Boolean(item.m);
+      const side = isBuyerMaker ? 'SELL' : 'BUY';
+      const valueUsdt = Number((price * qty).toPrecision(12));
+      const timestamp = Number(item.T) > 0 ? Number(item.T) : now;
+
+      out.push({
+        id: String(item.a ?? `${timestamp}-${price}-${qty}`),
+        symbol: normSymbol,
+        price,
+        qty,
+        valueUsdt,
+        side,
+        isBuyerMaker,
+        isLarge: valueUsdt >= 10000,
+        timestamp,
+        source: this.id,
+      });
+    }
+
+    return out;
+  }
 }
 
 function createBinanceSpotProvider(options = {}) {
@@ -191,4 +261,6 @@ module.exports = {
   getExchangeInfo: (...args) => defaultProvider.getExchangeInfo(...args),
   getTickers: (...args) => defaultProvider.getTickers(...args),
   getKlines: (...args) => defaultProvider.getKlines(...args),
+  getDepthSnapshot: (...args) => defaultProvider.getDepthSnapshot(...args),
+  getAggTrades: (...args) => defaultProvider.getAggTrades(...args),
 };

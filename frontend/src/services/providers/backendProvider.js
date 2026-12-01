@@ -142,9 +142,79 @@ export function sortAndDedupeCandles(candles, limit = 500) {
   return sorted.length > limit ? sorted.slice(-limit) : sorted;
 }
 
+const customChannelListeners = new Map(); // channel -> Set<fn>
+let activeBackendSender = null;
+
+function dispatchCustomChannel(channel, payload) {
+  if (!channel) return;
+  const listeners = customChannelListeners.get(channel);
+  if (!listeners || listeners.size === 0) return;
+  listeners.forEach((cb) => {
+    try {
+      cb(payload);
+    } catch (e) {
+      // ignore subscriber error
+    }
+  });
+}
+
 export const backendAdapter = {
   id: 'BACKEND',
   label: 'BACKEND GATEWAY',
+
+  isStreamConnected() {
+    return Boolean(activeBackendSender && activeBackendSender.isOpen());
+  },
+
+  subscribeChannel(channel, callback) {
+    if (!channel || typeof callback !== 'function') return () => {};
+    const normChannel = String(channel).trim();
+    let set = customChannelListeners.get(normChannel);
+    const isFirst = !set || set.size === 0;
+    if (!set) {
+      set = new Set();
+      customChannelListeners.set(normChannel, set);
+    }
+    set.add(callback);
+
+    if (isFirst && activeBackendSender && activeBackendSender.isOpen()) {
+      activeBackendSender.sendJson({ op: 'subscribe', channels: [normChannel] });
+    }
+
+    return () => {
+      const existing = customChannelListeners.get(normChannel);
+      if (!existing) return;
+      existing.delete(callback);
+      if (existing.size === 0) {
+        customChannelListeners.delete(normChannel);
+        if (activeBackendSender && activeBackendSender.isOpen()) {
+          activeBackendSender.sendJson({ op: 'unsubscribe', channels: [normChannel] });
+        }
+      }
+    };
+  },
+
+  async fetchIntelDepth(symbol, limit = 20) {
+    const cleanSym = encodeURIComponent(String(symbol).toUpperCase());
+    const url = `${PROVIDER_CONFIG.backend.httpBase}/api/v1/intel/depth/${cleanSym}?limit=${limit}`;
+    const { data, rttMs } = await fetchJsonWithMetrics(url, { providerId: 'BACKEND' });
+    return { data: data?.data || data, rttMs };
+  },
+
+  async fetchIntelLargeTrades(symbol, minValueUsdt = 0, limit = 80) {
+    const cleanSym = encodeURIComponent(String(symbol).toUpperCase());
+    const minVal = Math.max(0, Number(minValueUsdt) || 0);
+    const url = `${PROVIDER_CONFIG.backend.httpBase}/api/v1/intel/large-trades/${cleanSym}?minValueUsdt=${minVal}&limit=${limit}`;
+    const { data, rttMs } = await fetchJsonWithMetrics(url, { providerId: 'BACKEND' });
+    return { data: data?.data || data, rttMs };
+  },
+
+  async fetchIntelFutures(symbol) {
+    const cleanSym = encodeURIComponent(String(symbol).toUpperCase());
+    const url = `${PROVIDER_CONFIG.backend.httpBase}/api/v1/intel/futures/${cleanSym}`;
+    const { data, rttMs } = await fetchJsonWithMetrics(url, { providerId: 'BACKEND' });
+    return { data: data?.data || data, rttMs };
+  },
 
   async checkHealth() {
     const url = `${PROVIDER_CONFIG.backend.httpBase}/api/v1/health`;
@@ -262,8 +332,19 @@ export const backendAdapter = {
       };
     }
 
+    const senderEntry = {
+      sendJson,
+      isOpen: () => Boolean(ws && ws.readyState === WebSocket.OPEN),
+    };
+    activeBackendSender = senderEntry;
+
     ws.onopen = () => {
-      const channels = ['tickers:all', 'status:provider', ...Array.from(activeKlineChannels)];
+      const channels = [
+        'tickers:all',
+        'status:provider',
+        ...Array.from(activeKlineChannels),
+        ...Array.from(customChannelListeners.keys()),
+      ];
       sendJson({ op: 'subscribe', channels });
 
       pingTimer = setInterval(() => {
@@ -327,6 +408,23 @@ export const backendAdapter = {
           if (onProviderStatus) {
             onProviderStatus(msg.data || msg);
           }
+          return;
+        }
+
+        if (msg.channel && customChannelListeners.has(msg.channel)) {
+          dispatchCustomChannel(msg.channel, msg);
+          return;
+        }
+
+        if (type === 'depth' || type.startsWith('depth:')) {
+          const sym = String(msg.symbol || msg.data?.symbol || type.split(':')[1] || '').toUpperCase();
+          if (sym) dispatchCustomChannel(`depth:${sym}`, msg);
+          return;
+        }
+
+        if (type === 'trades' || type === 'trade' || type.startsWith('trades:')) {
+          const sym = String(msg.symbol || msg.data?.symbol || type.split(':')[1] || '').toUpperCase();
+          if (sym) dispatchCustomChannel(`trades:${sym}`, msg);
         }
       } catch (err) {
         // ignore malformed frame
@@ -339,6 +437,9 @@ export const backendAdapter = {
 
     ws.onclose = () => {
       if (pingTimer) clearInterval(pingTimer);
+      if (activeBackendSender === senderEntry) {
+        activeBackendSender = null;
+      }
       if (!closedByClient && onClose) onClose();
     };
 
@@ -356,6 +457,9 @@ export const backendAdapter = {
       close() {
         closedByClient = true;
         if (pingTimer) clearInterval(pingTimer);
+        if (activeBackendSender === senderEntry) {
+          activeBackendSender = null;
+        }
         if (ws) {
           try {
             ws.close();

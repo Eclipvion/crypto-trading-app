@@ -18,16 +18,19 @@ import ShowChartIcon from '@mui/icons-material/ShowChart';
 import BarChartIcon from '@mui/icons-material/BarChart';
 import AssessmentIcon from '@mui/icons-material/Assessment';
 import TimelineIcon from '@mui/icons-material/Timeline';
+import LayersIcon from '@mui/icons-material/Layers';
 import BoltIcon from '@mui/icons-material/Bolt';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
 
 import TechnicalTab from './TechnicalTab';
+import MarketIntelTab from './MarketIntelTab';
 import PatternsTab from './PatternsTab';
 import IndicatorsTab from './IndicatorsTab';
 import PredictionsTab from './PredictionsTab';
 
 import { useMarketStream } from '../../context/MarketStreamContext';
+import { ALL_TIMEFRAMES } from '../../services/providers/providerConfig';
 import { computeCachedAnalysis } from '../../services/taWorkerClient';
 import { NEON_GREEN, NEON_RED, NEON_CYAN, AMBER, fmtPrice } from './constants';
 
@@ -38,8 +41,16 @@ const TradingAnalysis = ({
   onCoinSelect,
   onCoinSelChange,
   calcEntryPrice,
+  setCalcEntryPrice,
   calcExitPrice,
+  setCalcExitPrice,
+  calcStopLossPrice,
+  setCalcStopLossPrice,
   calcPositionType,
+  setCalcPositionType,
+  calcLiquidationPrice,
+  calcLeverage,
+  onOpenCalculator,
 }) => {
   const {
     availableCoins: streamCoins,
@@ -193,10 +204,25 @@ const TradingAnalysis = ({
 
   const TABS = [
     { label: 'Technical', icon: <ShowChartIcon sx={{ fontSize: 15 }} /> },
+    { label: 'Order Book & Futures', icon: <LayersIcon sx={{ fontSize: 15 }} /> },
     { label: 'Patterns', icon: <BarChartIcon sx={{ fontSize: 15 }} /> },
     { label: 'Indicators', icon: <AssessmentIcon sx={{ fontSize: 15 }} /> },
     { label: 'Predictions', icon: <TimelineIcon sx={{ fontSize: 15 }} /> },
   ];
+
+  const handlePromoteMultiCell = useCallback(
+    (sym, tf) => {
+      if (tf) setTimeframe(tf);
+      if (sym && sym !== activeSymbol && availableCoins?.length > 0) {
+        const found = availableCoins.find((c) => c.symbol === sym);
+        if (found) {
+          if (onCoinSelect) onCoinSelect(found);
+          if (onCoinSelChange) onCoinSelChange(found.baseAsset);
+        }
+      }
+    },
+    [activeSymbol, availableCoins, onCoinSelect, onCoinSelChange]
+  );
 
   const filteredCoins = (availableCoins || []).filter(
     (c) =>
@@ -716,9 +742,10 @@ const TradingAnalysis = ({
                   fontWeight: 700,
                   outline: 'none',
                   cursor: 'pointer',
+                  textTransform: 'none',
                 }}
               >
-                {['1m', '5m', '15m', '1h', '4h', '1d'].map((tf) => (
+                {ALL_TIMEFRAMES.map((tf) => (
                   <option key={tf} value={tf} style={{ background: '#0e121a', color: '#f8fafc' }}>
                     {tf}
                   </option>
@@ -726,6 +753,66 @@ const TradingAnalysis = ({
               </select>
             </Box>
           </Box>
+        </Box>
+
+        {/* ── ALL 13 TIMEFRAMES QUICK-SWITCH BAR (Case-Sensitive: 1m = 1 min, 1M = 1 month) ── */}
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 0.55,
+            px: { xs: 1.5, sm: 2 },
+            py: 0.55,
+            borderBottom: '1px solid rgba(255,255,255,0.05)',
+            bgcolor: 'rgba(6, 9, 15, 0.85)',
+            overflowX: 'auto',
+            flexShrink: 0,
+            '&::-webkit-scrollbar': { display: 'none' },
+          }}
+        >
+          <Typography
+            sx={{
+              fontSize: '0.6rem',
+              color: 'rgba(255,255,255,0.38)',
+              fontWeight: 700,
+              fontFamily: "'Space Grotesk', sans-serif",
+              mr: 0.4,
+              flexShrink: 0,
+            }}
+          >
+            TIMEFRAME:
+          </Typography>
+          {ALL_TIMEFRAMES.map((tf) => {
+            const isSel = timeframe === tf;
+            return (
+              <Box
+                key={tf}
+                onClick={() => setTimeframe(tf)}
+                title={tf === '1m' ? '1 Minute' : tf === '1M' ? '1 Month' : tf}
+                sx={{
+                  px: 0.9,
+                  py: 0.2,
+                  borderRadius: '5px',
+                  cursor: 'pointer',
+                  flexShrink: 0,
+                  fontFamily: "'JetBrains Mono', 'Space Grotesk', monospace",
+                  fontSize: '0.68rem',
+                  fontWeight: isSel ? 800 : 600,
+                  textTransform: 'none',
+                  color: isSel ? '#06090e' : 'rgba(255,255,255,0.6)',
+                  bgcolor: isSel ? NEON_GREEN : 'rgba(255,255,255,0.03)',
+                  border: `1px solid ${isSel ? NEON_GREEN : 'rgba(255,255,255,0.07)'}`,
+                  transition: 'all 0.15s ease',
+                  '&:hover': {
+                    color: isSel ? '#06090e' : '#f8fafc',
+                    borderColor: isSel ? NEON_GREEN : 'rgba(57,255,20,0.35)',
+                  },
+                }}
+              >
+                {tf}
+              </Box>
+            );
+          })}
         </Box>
 
         {/* ── LIVE REAL PRICE & CLOSED-CANDLE PIVOT STRIP ── */}
@@ -801,7 +888,6 @@ const TradingAnalysis = ({
                     fontFamily: "'Space Grotesk',sans-serif",
                     fontWeight: 600,
                     letterSpacing: '0.5px',
-                    textTransform: 'uppercase',
                   }}
                 >
                   {item.label}
@@ -831,7 +917,12 @@ const TradingAnalysis = ({
             p: { xs: 1.25, sm: 2, lg: 2.5 },
           }}
         >
-          {loading && candles.length === 0 && (
+          {/* Order Book & Futures Tab renders immediately without waiting on 500 OHLCV bars */}
+          {selectedCoin && activeTab === 1 && (
+            <MarketIntelTab symbol={activeSymbol} coinName={coinSel || 'BTC'} />
+          )}
+
+          {activeTab !== 1 && loading && candles.length === 0 && (
             <Box
               sx={{
                 display: 'flex',
@@ -855,7 +946,7 @@ const TradingAnalysis = ({
             </Box>
           )}
 
-          {error && candles.length === 0 && (
+          {activeTab !== 1 && error && candles.length === 0 && (
             <Box
               sx={{
                 p: 3,
@@ -906,7 +997,7 @@ const TradingAnalysis = ({
             </Box>
           )}
 
-          {selectedCoin && coinData && (candles.length > 0 || !loading) && !error && (
+          {selectedCoin && coinData && activeTab !== 1 && (candles.length > 0 || !loading) && !error && (
             <>
               {activeTab === 0 && (
                 <TechnicalTab
@@ -919,11 +1010,20 @@ const TradingAnalysis = ({
                   loadingCandles={loading}
                   activeProvider={activeProvider}
                   calcEntryPrice={calcEntryPrice}
+                  setCalcEntryPrice={setCalcEntryPrice}
                   calcExitPrice={calcExitPrice}
+                  setCalcExitPrice={setCalcExitPrice}
+                  calcStopLossPrice={calcStopLossPrice}
+                  setCalcStopLossPrice={setCalcStopLossPrice}
                   calcPositionType={calcPositionType}
+                  setCalcPositionType={setCalcPositionType}
+                  calcLiquidationPrice={calcLiquidationPrice}
+                  calcLeverage={calcLeverage}
+                  onPromoteMultiCell={handlePromoteMultiCell}
+                  onOpenCalculator={onOpenCalculator}
                 />
               )}
-              {activeTab === 1 && (
+              {activeTab === 2 && (
                 <PatternsTab
                   coin={coinData}
                   coinName={coinSel}
@@ -932,7 +1032,7 @@ const TradingAnalysis = ({
                   onRefreshCandles={() => loadCandlesAndAnalyze(true)}
                 />
               )}
-              {activeTab === 2 && (
+              {activeTab === 3 && (
                 <IndicatorsTab
                   coin={coinData}
                   coinName={coinSel}
@@ -940,7 +1040,7 @@ const TradingAnalysis = ({
                   analysis={analysis}
                 />
               )}
-              {activeTab === 3 && (
+              {activeTab === 4 && (
                 <PredictionsTab
                   coin={coinData}
                   coinName={coinSel}

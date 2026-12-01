@@ -331,7 +331,24 @@ function App() {
   // Shared states between Calculator and Technical Chart
   const [calcEntryPrice, setCalcEntryPrice] = useState('');
   const [calcExitPrice, setCalcExitPrice] = useState('');
+  const [calcStopLossPrice, setCalcStopLossPrice] = useState('');
   const [calcPositionType, setCalcPositionType] = useState('long');
+  const [calcLeverage, setCalcLeverage] = useState(10);
+  const [calcMarketType, setCalcMarketType] = useState('futures');
+
+  const calcLiquidationPrice = useMemo(() => {
+    const numEntry = parseFloat(calcEntryPrice);
+    const numLev = calcMarketType === 'futures' ? parseInt(calcLeverage, 10) || 1 : 1;
+    if (!Number.isFinite(numEntry) || numEntry <= 0 || calcMarketType !== 'futures' || numLev <= 1) {
+      return null;
+    }
+    const maintAdj = 0.004 / numLev;
+    const liq =
+      calcPositionType === 'long'
+        ? numEntry * (1 - 1 / numLev + maintAdj)
+        : numEntry * (1 + 1 / numLev - maintAdj);
+    return Number.isFinite(liq) && liq > 0 ? liq : null;
+  }, [calcEntryPrice, calcPositionType, calcLeverage, calcMarketType]);
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [viewMode, setViewMode] = useState('market');
@@ -434,10 +451,22 @@ function App() {
     };
   }, [tickersList, tickersMap, connectionState]);
 
+  const handleSelectCoinChange = (nextCoin) => {
+    if (!nextCoin) return;
+    setSelectedCoin((prev) => {
+      if (prev && prev.symbol && nextCoin.symbol && prev.symbol !== nextCoin.symbol) {
+        setCalcEntryPrice('');
+        setCalcExitPrice('');
+        setCalcStopLossPrice('');
+      }
+      return nextCoin;
+    });
+  };
+
   const handleSelectByBase = (baseAsset) => {
     const found = availableCoins.find((c) => c.baseAsset === baseAsset);
     if (found) {
-      setSelectedCoin(found);
+      handleSelectCoinChange(found);
       setCoinSel(found.baseAsset);
     }
   };
@@ -453,6 +482,8 @@ function App() {
     setSelectedCoin(found);
     setCoinSel(found.baseAsset);
     setCalcPositionType(side === 'SELL' ? 'short' : 'long');
+    setCalcExitPrice('');
+    setCalcStopLossPrice('');
     if (livePrice) {
       setCalcEntryPrice(String(livePrice));
     }
@@ -746,7 +777,7 @@ function App() {
             viewMode={viewMode}
             onViewModeChange={setViewMode}
             availableCoins={availableCoins}
-            onCoinSelect={setSelectedCoin}
+            onCoinSelect={handleSelectCoinChange}
             onCoinSelChange={setCoinSel}
             currentSymbol={coinSel}
             favorites={favorites}
@@ -761,7 +792,7 @@ function App() {
                 <Box className="market-data-section">
                   <MarketData
                     availableCoins={availableCoins}
-                    onCoinSelect={setSelectedCoin}
+                    onCoinSelect={handleSelectCoinChange}
                     onCoinSelChange={setCoinSel}
                     selectedCoin={selectedCoin}
                     favorites={favorites}
@@ -777,11 +808,19 @@ function App() {
                     selectedCoin={selectedCoin}
                     coinSel={coinSel}
                     availableCoins={availableCoins}
-                    onCoinSelect={setSelectedCoin}
+                    onCoinSelect={handleSelectCoinChange}
                     onCoinSelChange={setCoinSel}
                     calcEntryPrice={calcEntryPrice}
+                    setCalcEntryPrice={setCalcEntryPrice}
                     calcExitPrice={calcExitPrice}
+                    setCalcExitPrice={setCalcExitPrice}
+                    calcStopLossPrice={calcStopLossPrice}
+                    setCalcStopLossPrice={setCalcStopLossPrice}
                     calcPositionType={calcPositionType}
+                    setCalcPositionType={setCalcPositionType}
+                    calcLiquidationPrice={calcLiquidationPrice}
+                    calcLeverage={calcLeverage}
+                    onOpenCalculator={() => setViewMode('calculator')}
                   />
                 </Box>
               )}
@@ -792,14 +831,20 @@ function App() {
                     selectedCoin={selectedCoin}
                     coinSel={coinSel}
                     availableCoins={availableCoins}
-                    onCoinSelect={setSelectedCoin}
+                    onCoinSelect={handleSelectCoinChange}
                     onCoinSelChange={setCoinSel}
                     calcEntryPrice={calcEntryPrice}
                     setCalcEntryPrice={setCalcEntryPrice}
                     calcExitPrice={calcExitPrice}
                     setCalcExitPrice={setCalcExitPrice}
+                    calcStopLossPrice={calcStopLossPrice}
+                    setCalcStopLossPrice={setCalcStopLossPrice}
                     calcPositionType={calcPositionType}
                     setCalcPositionType={setCalcPositionType}
+                    calcLeverage={calcLeverage}
+                    setCalcLeverage={setCalcLeverage}
+                    calcMarketType={calcMarketType}
+                    setCalcMarketType={setCalcMarketType}
                   />
                 </Box>
               )}

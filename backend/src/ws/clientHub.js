@@ -1,8 +1,11 @@
 const { WebSocketServer, WebSocket } = require('ws');
 const env = require('../config/env');
 const { normalizeSymbol, normalizeInterval } = require('../providers/providerUtils');
+const { createDepthSyncService } = require('../services/depthSync.service');
+const { createTradesBufferService } = require('../services/tradesBuffer.service');
 
 const MAX_BUFFERED_BYTES = 1024 * 1024; // 1 MB backpressure threshold
+const DEFAULT_INTEL_BATCH_MS = 250;
 
 function safeSend(ws, serializedPayload) {
   if (!ws || ws.readyState !== WebSocket.OPEN) return false;
@@ -30,15 +33,51 @@ function parseKlineChannel(rawChannel) {
   };
 }
 
+function parseDepthChannel(rawChannel) {
+  if (typeof rawChannel !== 'string' || !rawChannel.startsWith('depth:')) return null;
+  const parts = rawChannel.split(':');
+  if (parts.length < 2 || !parts[1]) return null;
+  const symbol = normalizeSymbol(parts[1]);
+  if (!symbol) return null;
+  return {
+    symbol,
+    canonicalChannel: `depth:${symbol}`,
+  };
+}
+
+function parseTradesChannel(rawChannel) {
+  if (typeof rawChannel !== 'string' || !rawChannel.startsWith('trades:')) return null;
+  const parts = rawChannel.split(':');
+  if (parts.length < 2 || !parts[1]) return null;
+  const symbol = normalizeSymbol(parts[1]);
+  if (!symbol) return null;
+  return {
+    symbol,
+    canonicalChannel: `trades:${symbol}`,
+  };
+}
+
 function createClientHub({
   server,
   upstreamManager,
+  depthSyncService: externalDepthSync,
+  tradesBufferService: externalTradesBuffer,
   path = '/ws',
   batchIntervalMs = env.TICKER_BATCH_INTERVAL_MS,
+  intelBatchIntervalMs = DEFAULT_INTEL_BATCH_MS,
 }) {
   const wss = new WebSocketServer({ server, path });
   const clients = new Set();
   const pendingTickerDeltas = new Map();
+  const pendingDepthUpdates = new Map(); // symbol -> formatted order book
+  const pendingTradeBatches = new Map(); // symbol -> trade[]
+
+  const ownsDepthSync = !externalDepthSync;
+  const ownsTradesBuffer = !externalTradesBuffer;
+  const depthSyncService =
+    externalDepthSync || createDepthSyncService({ upstreamManager });
+  const tradesBufferService =
+    externalTradesBuffer || createTradesBufferService({ upstreamManager });
 
   const onTickers = (tickers) => {
     if (!Array.isArray(tickers) || tickers.length === 0) return;
@@ -91,9 +130,29 @@ function createClientHub({
     }
   };
 
+  const onDepth = (book) => {
+    if (!book || !book.symbol) return;
+    pendingDepthUpdates.set(book.symbol, book);
+  };
+
+  const onTrade = ({ symbol, trade }) => {
+    if (!symbol || !trade) return;
+    let batch = pendingTradeBatches.get(symbol);
+    if (!batch) {
+      batch = [];
+      pendingTradeBatches.set(symbol, batch);
+    }
+    batch.push(trade);
+    if (batch.length > 200) {
+      batch.splice(0, batch.length - 200);
+    }
+  };
+
   upstreamManager.on('tickers', onTickers);
   upstreamManager.on('kline', onKline);
   upstreamManager.on('status', onStatus);
+  depthSyncService.on('depth', onDepth);
+  tradesBufferService.on('trade', onTrade);
 
   const batchTimer = setInterval(() => {
     if (pendingTickerDeltas.size === 0) return;
@@ -117,21 +176,98 @@ function createClientHub({
   }, batchIntervalMs);
   batchTimer.unref();
 
-  function cleanupClientSubscriptions(ws) {
-    if (!ws._klineKeys) return;
-    for (const key of ws._klineKeys) {
-      const [sym, intv] = key.split(':');
-      if (sym && intv) {
-        upstreamManager.unsubscribeSymbolKline(sym, intv);
+  const intelBatchTimer = setInterval(() => {
+    if (pendingDepthUpdates.size > 0) {
+      const depthEntries = Array.from(pendingDepthUpdates.entries());
+      pendingDepthUpdates.clear();
+
+      for (const [symbol, book] of depthEntries) {
+        const channel = `depth:${symbol}`;
+        let serialized = null;
+        for (const client of clients) {
+          if (client.readyState !== WebSocket.OPEN) continue;
+          if (!client._channels || !client._channels.has(channel)) continue;
+          if (serialized === null) {
+            serialized = JSON.stringify({
+              type: 'depth',
+              channel,
+              symbol,
+              data: book,
+              depth: book,
+              source: book.source,
+              ts: book.updatedAt || Date.now(),
+            });
+          }
+          safeSend(client, serialized);
+        }
       }
     }
-    ws._klineKeys.clear();
+
+    if (pendingTradeBatches.size > 0) {
+      const tradeEntries = Array.from(pendingTradeBatches.entries());
+      pendingTradeBatches.clear();
+
+      for (const [symbol, batch] of tradeEntries) {
+        if (batch.length === 0) continue;
+        const channel = `trades:${symbol}`;
+        const ordered = batch.slice().reverse();
+        const largeTrades = ordered.filter((t) => t.isLarge);
+        let serialized = null;
+
+        for (const client of clients) {
+          if (client.readyState !== WebSocket.OPEN) continue;
+          if (!client._channels || !client._channels.has(channel)) continue;
+          if (serialized === null) {
+            serialized = JSON.stringify({
+              type: 'trades:delta',
+              channel,
+              symbol,
+              data: ordered,
+              trades: ordered,
+              largeTrades,
+              ts: Date.now(),
+            });
+          }
+          safeSend(client, serialized);
+        }
+      }
+    }
+  }, intelBatchIntervalMs);
+  intelBatchTimer.unref();
+
+  function cleanupClientSubscriptions(ws) {
+    if (ws._klineKeys) {
+      for (const key of ws._klineKeys) {
+        const [sym, intv] = key.split(':');
+        if (sym && intv) {
+          upstreamManager.unsubscribeSymbolKline(sym, intv);
+        }
+      }
+      ws._klineKeys.clear();
+    }
+
+    if (ws._depthSymbols) {
+      for (const sym of ws._depthSymbols) {
+        depthSyncService.unsubscribe(sym);
+      }
+      ws._depthSymbols.clear();
+    }
+
+    if (ws._tradeSymbols) {
+      for (const sym of ws._tradeSymbols) {
+        tradesBufferService.unsubscribe(sym);
+      }
+      ws._tradeSymbols.clear();
+    }
+
     if (ws._channels) ws._channels.clear();
   }
 
   wss.on('connection', (ws) => {
     ws._channels = new Set();
     ws._klineKeys = new Set();
+    ws._depthSymbols = new Set();
+    ws._tradeSymbols = new Set();
     clients.add(ws);
 
     ws.on('message', (raw) => {
@@ -203,6 +339,85 @@ function createClientHub({
                 upstreamManager.subscribeSymbolKline(parsed.symbol, parsed.interval);
               }
             }
+          } else if (trimmed.startsWith('depth:')) {
+            const parsed = parseDepthChannel(trimmed);
+            if (parsed) {
+              ws._channels.add(parsed.canonicalChannel);
+              subscribed.push(parsed.canonicalChannel);
+
+              let syncPromise;
+              if (!ws._depthSymbols.has(parsed.symbol)) {
+                ws._depthSymbols.add(parsed.symbol);
+                syncPromise = depthSyncService.subscribe(parsed.symbol).syncPromise;
+              } else {
+                const existing = depthSyncService.getSnapshotIfSynced(parsed.symbol);
+                syncPromise = Promise.resolve(existing);
+              }
+
+              Promise.resolve(syncPromise)
+                .then((book) => {
+                  if (
+                    !book ||
+                    ws.readyState !== WebSocket.OPEN ||
+                    !ws._channels.has(parsed.canonicalChannel)
+                  ) {
+                    return;
+                  }
+                  safeSend(
+                    ws,
+                    JSON.stringify({
+                      type: 'depth',
+                      isSnapshot: true,
+                      channel: parsed.canonicalChannel,
+                      symbol: parsed.symbol,
+                      data: book,
+                      depth: book,
+                      source: book.source,
+                      ts: book.updatedAt || Date.now(),
+                    })
+                  );
+                })
+                .catch(() => {});
+            }
+          } else if (trimmed.startsWith('trades:')) {
+            const parsed = parseTradesChannel(trimmed);
+            if (parsed) {
+              ws._channels.add(parsed.canonicalChannel);
+              subscribed.push(parsed.canonicalChannel);
+
+              let seedPromise;
+              if (!ws._tradeSymbols.has(parsed.symbol)) {
+                ws._tradeSymbols.add(parsed.symbol);
+                seedPromise = tradesBufferService.subscribe(parsed.symbol).seedPromise;
+              } else {
+                seedPromise = Promise.resolve();
+              }
+
+              Promise.resolve(seedPromise)
+                .catch(() => {})
+                .then(() => {
+                  if (
+                    ws.readyState !== WebSocket.OPEN ||
+                    !ws._channels.has(parsed.canonicalChannel)
+                  ) {
+                    return;
+                  }
+                  const snap = tradesBufferService.getSnapshotSync(parsed.symbol);
+                  safeSend(
+                    ws,
+                    JSON.stringify({
+                      type: 'trades:snapshot',
+                      channel: parsed.canonicalChannel,
+                      symbol: parsed.symbol,
+                      data: snap.trades,
+                      trades: snap.trades,
+                      largeTrades: snap.largeTrades,
+                      source: snap.source,
+                      ts: snap.updatedAt || Date.now(),
+                    })
+                  );
+                });
+            }
           }
         }
 
@@ -237,6 +452,26 @@ function createClientHub({
                 upstreamManager.unsubscribeSymbolKline(parsed.symbol, parsed.interval);
               }
             }
+          } else if (trimmed.startsWith('depth:')) {
+            const parsed = parseDepthChannel(trimmed);
+            if (parsed) {
+              ws._channels.delete(parsed.canonicalChannel);
+              unsubscribed.push(parsed.canonicalChannel);
+              if (ws._depthSymbols.has(parsed.symbol)) {
+                ws._depthSymbols.delete(parsed.symbol);
+                depthSyncService.unsubscribe(parsed.symbol);
+              }
+            }
+          } else if (trimmed.startsWith('trades:')) {
+            const parsed = parseTradesChannel(trimmed);
+            if (parsed) {
+              ws._channels.delete(parsed.canonicalChannel);
+              unsubscribed.push(parsed.canonicalChannel);
+              if (ws._tradeSymbols.has(parsed.symbol)) {
+                ws._tradeSymbols.delete(parsed.symbol);
+                tradesBufferService.unsubscribe(parsed.symbol);
+              }
+            }
           }
         }
 
@@ -261,10 +496,16 @@ function createClientHub({
 
   async function close() {
     clearInterval(batchTimer);
+    clearInterval(intelBatchTimer);
     pendingTickerDeltas.clear();
+    pendingDepthUpdates.clear();
+    pendingTradeBatches.clear();
+
     upstreamManager.off('tickers', onTickers);
     upstreamManager.off('kline', onKline);
     upstreamManager.off('status', onStatus);
+    depthSyncService.off('depth', onDepth);
+    tradesBufferService.off('trade', onTrade);
 
     for (const client of clients) {
       cleanupClientSubscriptions(client);
@@ -274,6 +515,13 @@ function createClientHub({
     }
     clients.clear();
 
+    if (ownsDepthSync) {
+      depthSyncService.shutdown();
+    }
+    if (ownsTradesBuffer) {
+      tradesBufferService.shutdown();
+    }
+
     await new Promise((resolve) => {
       wss.close(() => resolve());
     });
@@ -282,6 +530,8 @@ function createClientHub({
   return {
     wss,
     clients,
+    depthSyncService,
+    tradesBufferService,
     close,
     getConnectedCount: () => clients.size,
   };
@@ -290,4 +540,6 @@ function createClientHub({
 module.exports = {
   createClientHub,
   parseKlineChannel,
+  parseDepthChannel,
+  parseTradesChannel,
 };

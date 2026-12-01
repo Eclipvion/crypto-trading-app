@@ -48,22 +48,52 @@ export const STREAM_TIMING = {
   STALE_THRESHOLD_MS: 60000,
 };
 
+export const ALL_TIMEFRAMES = [
+  '1m',
+  '3m',
+  '5m',
+  '15m',
+  '30m',
+  '1h',
+  '2h',
+  '4h',
+  '6h',
+  '12h',
+  '1d',
+  '1w',
+  '1M',
+];
+
 export const BYBIT_INTERVAL_MAP = {
   '1m': '1',
+  '3m': '3',
   '5m': '5',
   '15m': '15',
+  '30m': '30',
   '1h': '60',
+  '2h': '120',
   '4h': '240',
+  '6h': '360',
+  '12h': '720',
   '1d': 'D',
+  '1w': 'W',
+  '1M': 'M',
 };
 
 export const OKX_INTERVAL_MAP = {
   '1m': '1m',
+  '3m': '3m',
   '5m': '5m',
   '15m': '15m',
+  '30m': '30m',
   '1h': '1H',
+  '2h': '2H',
   '4h': '4H',
+  '6h': '6H',
+  '12h': '12H',
   '1d': '1D',
+  '1w': '1W',
+  '1M': '1M',
 };
 
 export class ProviderHttpError extends Error {

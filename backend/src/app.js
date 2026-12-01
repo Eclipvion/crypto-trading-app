@@ -8,8 +8,14 @@ const env = require('./config/env');
 const { candleCache: defaultCandleCache } = require('./services/candleCache');
 const { upstreamManager: defaultUpstreamManager } = require('./services/upstreamManager');
 const { taWorkerService: defaultTaWorkerService } = require('./services/taWorkerService');
+const { createDepthSyncService } = require('./services/depthSync.service');
+const { createTradesBufferService } = require('./services/tradesBuffer.service');
+const {
+  binanceFuturesProvider: defaultFuturesProvider,
+} = require('./providers/binanceFuturesProvider');
 const { createClientHub } = require('./ws/clientHub');
 const { createMarketRouter } = require('./routes/market.routes');
+const { createIntelligenceRouter } = require('./routes/intelligence.routes');
 
 function buildCorsOptions(corsOrigin = env.CORS_ORIGIN) {
   if (!corsOrigin || corsOrigin === '*') {
@@ -26,6 +32,11 @@ function createApp(options = {}) {
   const upstreamManager = options.upstreamManager || defaultUpstreamManager;
   const candleCache = options.candleCache || upstreamManager.candleCache || defaultCandleCache;
   const taWorkerService = options.taWorkerService || defaultTaWorkerService;
+  const depthSyncService =
+    options.depthSyncService || createDepthSyncService({ upstreamManager });
+  const tradesBufferService =
+    options.tradesBufferService || createTradesBufferService({ upstreamManager });
+  const futuresProvider = options.futuresProvider || defaultFuturesProvider;
 
   const app = express();
   app.disable('x-powered-by');
@@ -43,7 +54,18 @@ function createApp(options = {}) {
   app.locals.upstreamManager = upstreamManager;
   app.locals.candleCache = candleCache;
   app.locals.taWorkerService = taWorkerService;
+  app.locals.depthSyncService = depthSyncService;
+  app.locals.tradesBufferService = tradesBufferService;
+  app.locals.futuresProvider = futuresProvider;
 
+  app.use(
+    '/api/v1/intel',
+    createIntelligenceRouter({
+      depthSyncService,
+      tradesBufferService,
+      futuresProvider,
+    })
+  );
   app.use('/api', createMarketRouter({ upstreamManager, candleCache, taWorkerService }));
 
   app.use((req, res) => {
@@ -71,6 +93,14 @@ function createServer(options = {}) {
   const upstreamManager = options.upstreamManager || defaultUpstreamManager;
   const candleCache = options.candleCache || upstreamManager.candleCache || defaultCandleCache;
   const taWorkerService = options.taWorkerService || defaultTaWorkerService;
+  const ownsDepthSync = !options.depthSyncService;
+  const ownsTradesBuffer = !options.tradesBufferService;
+  const depthSyncService =
+    options.depthSyncService || createDepthSyncService({ upstreamManager });
+  const tradesBufferService =
+    options.tradesBufferService || createTradesBufferService({ upstreamManager });
+  const futuresProvider = options.futuresProvider || defaultFuturesProvider;
+
   const startUpstream =
     options.startUpstream !== undefined
       ? Boolean(options.startUpstream)
@@ -81,14 +111,20 @@ function createServer(options = {}) {
     upstreamManager,
     candleCache,
     taWorkerService,
+    depthSyncService,
+    tradesBufferService,
+    futuresProvider,
   });
 
   const server = http.createServer(app);
   const clientHub = createClientHub({
     server,
     upstreamManager,
+    depthSyncService,
+    tradesBufferService,
     path: '/ws',
     batchIntervalMs: options.batchIntervalMs || env.TICKER_BATCH_INTERVAL_MS,
+    intelBatchIntervalMs: options.intelBatchIntervalMs || 250,
   });
 
   let closed = false;
@@ -130,6 +166,12 @@ function createServer(options = {}) {
     closed = true;
 
     await clientHub.close();
+    if (ownsDepthSync) {
+      depthSyncService.shutdown();
+    }
+    if (ownsTradesBuffer) {
+      tradesBufferService.shutdown();
+    }
     await upstreamManager.stop();
     await taWorkerService.shutdown();
 
@@ -154,6 +196,9 @@ function createServer(options = {}) {
     upstreamManager,
     candleCache,
     taWorkerService,
+    depthSyncService,
+    tradesBufferService,
+    futuresProvider,
     listen,
     close,
   };

@@ -11,14 +11,18 @@ function RiskPositionSizeTab({
     currentPrice,
     entryPrice: sharedEntryPrice,
     setEntryPrice: setSharedEntryPrice,
+    stopLossPrice: sharedStopLossPrice,
+    setStopLossPrice: setSharedStopLossPrice,
+    exitPrice: sharedExitPrice,
+    setExitPrice: setSharedExitPrice,
     positionType: sharedPositionType,
     setPositionType: setSharedPositionType
 }) {
     const [accountCapital, setAccountCapital] = useState('10000');
     const [riskPercent, setRiskPercent] = useState(2); // default 2% risk
     const [entryPrice, setEntryPrice] = useState(sharedEntryPrice || (currentPrice ? currentPrice.toString() : '95000'));
-    const [stopLossPrice, setStopLossPrice] = useState('93100'); // 2% SL default
-    const [targetExitPrice, setTargetExitPrice] = useState('100700'); // 6% gain default (1:3 RR)
+    const [stopLossPrice, setStopLossPrice] = useState(sharedStopLossPrice || '93100');
+    const [targetExitPrice, setTargetExitPrice] = useState(sharedExitPrice || '100700');
     const [leverage, setLeverage] = useState(5);
 
     React.useEffect(() => {
@@ -26,11 +30,25 @@ function RiskPositionSizeTab({
         if (base && base > 0) {
             const dec = base < 1 ? 6 : 2;
             setEntryPrice(base.toString());
-            setStopLossPrice((base * (sharedPositionType === 'short' ? 1.02 : 0.98)).toFixed(dec));
-            setTargetExitPrice((base * (sharedPositionType === 'short' ? 0.94 : 1.06)).toFixed(dec));
+            if (!sharedStopLossPrice) {
+                setStopLossPrice((base * (sharedPositionType === 'short' ? 1.02 : 0.98)).toFixed(dec));
+            }
+            if (!sharedExitPrice) {
+                setTargetExitPrice((base * (sharedPositionType === 'short' ? 0.94 : 1.06)).toFixed(dec));
+            }
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [selectedCoin?.symbol]);
+
+    React.useEffect(() => {
+        if (setSharedStopLossPrice && stopLossPrice !== sharedStopLossPrice) {
+            setSharedStopLossPrice(stopLossPrice);
+        }
+        if (setSharedExitPrice && targetExitPrice !== sharedExitPrice) {
+            setSharedExitPrice(targetExitPrice);
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [stopLossPrice, targetExitPrice]);
 
     const handleNumberInput = (val, setter) => {
         const sanitized = val.replace(/[^0-9.]/g, '');

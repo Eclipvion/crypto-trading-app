@@ -64,8 +64,14 @@ const TradingCalculator = ({
   setCalcEntryPrice,
   calcExitPrice,
   setCalcExitPrice,
+  calcStopLossPrice,
+  setCalcStopLossPrice,
   calcPositionType,
   setCalcPositionType,
+  calcLeverage = 10,
+  setCalcLeverage,
+  calcMarketType = 'futures',
+  setCalcMarketType,
 }) => {
   const {
     availableCoins: streamCoins,
@@ -85,31 +91,39 @@ const TradingCalculator = ({
   const [entryPrice, setEntryPrice] = useState(calcEntryPrice || '');
   const [exitPrice, setExitPrice] = useState(calcExitPrice || '');
   const [positionType, setPositionType] = useState(calcPositionType || 'long');
-  const [marketType, setMarketType] = useState('futures');
+  const [marketType, setMarketType] = useState(calcMarketType || 'futures');
   const [exchangeName, setExchangeName] = useState('binance');
   const [orderType, setOrderType] = useState('limit');
-  const [leverage, setLeverage] = useState(10);
+  const [leverage, setLeverage] = useState(calcLeverage || 10);
   const [walletBalance, setWalletBalance] = useState('1000');
   const [entryAmount, setEntryAmount] = useState('250');
   const [walletPercent, setWalletPercent] = useState(25);
   const [hasTokenDiscount, setHasTokenDiscount] = useState(false);
-  const [stopLossPrice, setStopLossPrice] = useState('');
+  const [stopLossPrice, setStopLossPrice] = useState(calcStopLossPrice || '');
 
   const lastSymbolRef = useRef(null);
 
   useEffect(() => {
-    if (calcEntryPrice && calcEntryPrice !== entryPrice) setEntryPrice(calcEntryPrice);
-    if (calcExitPrice && calcExitPrice !== exitPrice) setExitPrice(calcExitPrice);
+    if (calcEntryPrice !== undefined && calcEntryPrice !== entryPrice) setEntryPrice(calcEntryPrice);
+    if (calcExitPrice !== undefined && calcExitPrice !== exitPrice) setExitPrice(calcExitPrice);
+    if (calcStopLossPrice !== undefined && calcStopLossPrice !== stopLossPrice) {
+      setStopLossPrice(calcStopLossPrice);
+    }
     if (calcPositionType && calcPositionType !== positionType) setPositionType(calcPositionType);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [calcEntryPrice, calcExitPrice, calcPositionType]);
+  }, [calcEntryPrice, calcExitPrice, calcStopLossPrice, calcPositionType]);
 
   useEffect(() => {
     if (setCalcEntryPrice && entryPrice !== calcEntryPrice) setCalcEntryPrice(entryPrice);
     if (setCalcExitPrice && exitPrice !== calcExitPrice) setCalcExitPrice(exitPrice);
+    if (setCalcStopLossPrice && stopLossPrice !== calcStopLossPrice) {
+      setCalcStopLossPrice(stopLossPrice);
+    }
     if (setCalcPositionType && positionType !== calcPositionType) setCalcPositionType(positionType);
+    if (setCalcLeverage && leverage !== calcLeverage) setCalcLeverage(leverage);
+    if (setCalcMarketType && marketType !== calcMarketType) setCalcMarketType(marketType);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [entryPrice, exitPrice, positionType]);
+  }, [entryPrice, exitPrice, stopLossPrice, positionType, leverage, marketType]);
 
   const activeSymbol = selectedCoin
     ? selectedCoin.symbol
@@ -807,6 +821,10 @@ const TradingCalculator = ({
               coinSel={coinSel}
               entryPrice={entryPrice}
               setEntryPrice={setEntryPrice}
+              stopLossPrice={stopLossPrice}
+              setStopLossPrice={setStopLossPrice}
+              exitPrice={exitPrice}
+              setExitPrice={setExitPrice}
               positionType={positionType}
               setPositionType={setPositionType}
               currentPrice={coinData ? coinData.price : null}

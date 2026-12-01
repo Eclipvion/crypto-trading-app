@@ -27,6 +27,8 @@ import StarIcon from '@mui/icons-material/Star';
 import StarBorderIcon from '@mui/icons-material/StarBorder';
 import coinCategories from '../../data/coinCategories.json';
 import { useMarketStream } from '../../context/MarketStreamContext';
+import { ALL_TIMEFRAMES } from '../../services/providers/providerConfig';
+import { subscribeOrderBook, fetchFuturesIntel } from '../../services/marketIntelClient';
 import './MarketData.css';
 
 /* ─────────────────────────── helpers ─────────────────────────── */
@@ -292,7 +294,10 @@ function MarketData({
   const [marketType, setMarketType] = useState('gainers');
   const [analysis, setAnalysis] = useState(null);
   const [analysisLoading, setAnalysisLoading] = useState(true);
+  const [spreadInfo, setSpreadInfo] = useState({ loading: true, spreadBps: null, spreadUsd: null, source: '' });
+  const [fundingInfo, setFundingInfo] = useState({ loading: true, available: false, ratePct: null, isSpotOnly: false, reason: '' });
   const lastLiveRefreshRef = useRef(0);
+  const lastSpreadEmitRef = useRef(0);
 
   const TABS = [
     { id: 'gainers', label: 'Gainers', icon: <TrendingUpIcon sx={{ fontSize: 15 }} /> },
@@ -301,7 +306,7 @@ function MarketData({
     { id: 'strategy', label: '24h Momentum', icon: <AssessmentIcon sx={{ fontSize: 15 }} /> },
   ];
 
-  const TF = ['1m', '5m', '15m', '1h', '4h', '1d'];
+  const TF = ALL_TIMEFRAMES;
 
   const highlightMatch = (text, query) => {
     if (!query) return text;
@@ -418,6 +423,71 @@ function MarketData({
       unsubscribe();
     };
   }, [activeSymbol, timeframe, fetchAnalysis, subscribeKline]);
+
+  // Real Order Book Spread (BPS) & Public Futures Funding Rate for selected coin
+  useEffect(() => {
+    let active = true;
+    lastSpreadEmitRef.current = 0;
+    setSpreadInfo({ loading: true, spreadBps: null, spreadUsd: null, source: '' });
+    setFundingInfo({ loading: true, available: false, ratePct: null, isSpotOnly: false, reason: '' });
+
+    const unsubBook = subscribeOrderBook(activeSymbol, (book) => {
+      if (!active || !book) return;
+      const now = Date.now();
+      if (lastSpreadEmitRef.current !== 0 && now - lastSpreadEmitRef.current < 750) return;
+      lastSpreadEmitRef.current = now;
+      setSpreadInfo({
+        loading: false,
+        spreadBps: book.spreadBps,
+        spreadUsd: book.spreadUsd,
+        source: book.source || '',
+      });
+    });
+
+    const refreshFunding = (force = false) => {
+      fetchFuturesIntel(activeSymbol, force)
+        .then((res) => {
+          if (!active) return;
+          if (res?.funding?.available) {
+            setFundingInfo({
+              loading: false,
+              available: true,
+              ratePct: res.funding.fundingRatePct,
+              isSpotOnly: false,
+              reason: '',
+            });
+          } else {
+            setFundingInfo({
+              loading: false,
+              available: false,
+              ratePct: null,
+              isSpotOnly: Boolean(res?.isSpotOnly),
+              reason: res?.funding?.reason || 'Unavailable',
+            });
+          }
+        })
+        .catch(() => {
+          if (active) {
+            setFundingInfo({
+              loading: false,
+              available: false,
+              ratePct: null,
+              isSpotOnly: false,
+              reason: 'Unavailable',
+            });
+          }
+        });
+    };
+
+    refreshFunding(false);
+    const fundingTimer = setInterval(() => refreshFunding(true), 25000);
+
+    return () => {
+      active = false;
+      unsubBook();
+      clearInterval(fundingTimer);
+    };
+  }, [activeSymbol]);
 
   const isStreamLoading =
     !liveTicker && (connectionState === 'CONNECTING' || connectionState === 'RECONNECTING');
@@ -695,9 +765,43 @@ function MarketData({
                 {sector}
               </span>
             </div>
+            <div className="md-stat-card" title={spreadInfo.source ? `Source: ${spreadInfo.source}` : undefined}>
+              <span className="md-stat-label">Spread (BPS)</span>
+              <span className="md-stat-value" style={{ color: 'var(--neon-cyan)', fontSize: '0.86rem' }}>
+                {spreadInfo.loading
+                  ? 'Loading…'
+                  : spreadInfo.spreadBps !== null && spreadInfo.spreadBps !== undefined
+                  ? `${spreadInfo.spreadBps.toFixed(2)} bps`
+                  : 'Unavailable'}
+              </span>
+            </div>
+            <div className="md-stat-card" title={fundingInfo.reason || undefined}>
+              <span className="md-stat-label">Funding Rate</span>
+              <span
+                className="md-stat-value"
+                style={{
+                  fontSize: '0.86rem',
+                  color: fundingInfo.loading
+                    ? 'var(--text-secondary)'
+                    : fundingInfo.available
+                    ? fundingInfo.ratePct >= 0
+                      ? 'var(--neon-green)'
+                      : 'var(--accent-negative)'
+                    : '#f59e0b',
+                }}
+              >
+                {fundingInfo.loading
+                  ? 'Loading…'
+                  : fundingInfo.available
+                  ? `${fundingInfo.ratePct >= 0 ? '+' : ''}${fundingInfo.ratePct.toFixed(4)}%`
+                  : fundingInfo.isSpotOnly
+                  ? 'Spot Only'
+                  : 'Unavailable'}
+              </span>
+            </div>
             <div className="md-stat-card wide">
               <span className="md-stat-label">
-                24-Candle Close Trend ({timeframe})
+                24-Candle Close Trend (<span style={{ textTransform: 'none' }}>{timeframe}</span>)
               </span>
               <div style={{ paddingTop: '2px' }}>
                 {sparkCloses && sparkCloses.length >= 2 ? (
@@ -710,7 +814,9 @@ function MarketData({
               </div>
             </div>
             <div className="md-stat-card wide">
-              <span className="md-stat-label">ATR (14) Volatility ({timeframe})</span>
+              <span className="md-stat-label">
+                ATR (14) Volatility (<span style={{ textTransform: 'none' }}>{timeframe}</span>)
+              </span>
               <span className="md-stat-value" style={{ color: '#f59e0b' }}>
                 {atrText}
               </span>
@@ -722,7 +828,9 @@ function MarketData({
             <div className="md-ta-header">
               <SignalCellularAltIcon sx={{ fontSize: 16, color: 'var(--neon-cyan)' }} />
               <span>Technical Analysis</span>
-              <span className="md-ta-tf-badge">{timeframe}</span>
+              <span className="md-ta-tf-badge" style={{ textTransform: 'none' }}>
+                {timeframe}
+              </span>
             </div>
 
             <div className="md-ta-body">

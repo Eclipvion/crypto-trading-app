@@ -228,6 +228,84 @@ class OkxProvider {
 
     return candles.slice(-targetLimit);
   }
+
+  async getDepthSnapshot(symbol, limit = 50) {
+    const normSymbol = normalizeSymbol(symbol);
+    const instId = toOkxInstId(normSymbol);
+    const clampedLimit = Math.min(Math.max(1, Number(limit) || 50), 400);
+    const url = `${this.baseUrl}/api/v5/market/books?instId=${encodeURIComponent(
+      instId
+    )}&sz=${clampedLimit}`;
+
+    const { data } = await fetchJsonWithMetrics(url, {
+      providerId: this.id,
+      timeoutMs: this.timeoutMs,
+      fetchFn: this.fetchFn,
+      onLatency: this.onLatency,
+    });
+    this._assertEnvelope(data, url);
+
+    const book = Array.isArray(data?.data) && data.data[0] ? data.data[0] : {};
+    const bids = Array.isArray(book.bids) ? book.bids.map((r) => [r[0], r[1]]) : [];
+    const asks = Array.isArray(book.asks) ? book.asks.map((r) => [r[0], r[1]]) : [];
+
+    return {
+      symbol: normSymbol,
+      lastUpdateId: Number(book.seqId) || Number(book.ts) || Date.now(),
+      bids,
+      asks,
+      source: this.id,
+      updatedAt: Number(book.ts) || Date.now(),
+    };
+  }
+
+  async getAggTrades(symbol, limit = 80) {
+    const normSymbol = normalizeSymbol(symbol);
+    const instId = toOkxInstId(normSymbol);
+    const clampedLimit = Math.min(Math.max(1, Number(limit) || 80), 500);
+    const url = `${this.baseUrl}/api/v5/market/trades?instId=${encodeURIComponent(
+      instId
+    )}&limit=${clampedLimit}`;
+
+    const { data } = await fetchJsonWithMetrics(url, {
+      providerId: this.id,
+      timeoutMs: this.timeoutMs,
+      fetchFn: this.fetchFn,
+      onLatency: this.onLatency,
+    });
+    this._assertEnvelope(data, url);
+
+    const list = Array.isArray(data?.data) ? data.data : [];
+    const now = Date.now();
+    const out = [];
+
+    for (const item of list) {
+      if (!item) continue;
+      const price = Number(item.px);
+      const qty = Number(item.sz);
+      if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(qty) || qty <= 0) continue;
+
+      const side = String(item.side || '').toUpperCase() === 'SELL' ? 'SELL' : 'BUY';
+      const isBuyerMaker = side === 'SELL';
+      const valueUsdt = Number((price * qty).toPrecision(12));
+      const timestamp = Number(item.ts) > 0 ? Number(item.ts) : now;
+
+      out.push({
+        id: String(item.tradeId || `${timestamp}-${price}-${qty}`),
+        symbol: normSymbol,
+        price,
+        qty,
+        valueUsdt,
+        side,
+        isBuyerMaker,
+        isLarge: valueUsdt >= 10000,
+        timestamp,
+        source: this.id,
+      });
+    }
+
+    return out;
+  }
 }
 
 function createOkxProvider(options = {}) {
@@ -247,4 +325,6 @@ module.exports = {
   getExchangeInfo: (...args) => okxProvider.getExchangeInfo(...args),
   getTickers: (...args) => okxProvider.getTickers(...args),
   getKlines: (...args) => okxProvider.getKlines(...args),
+  getDepthSnapshot: (...args) => okxProvider.getDepthSnapshot(...args),
+  getAggTrades: (...args) => okxProvider.getAggTrades(...args),
 };

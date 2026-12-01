@@ -187,6 +187,80 @@ class BybitProvider {
 
     return candles;
   }
+
+  async getDepthSnapshot(symbol, limit = 50) {
+    const normSymbol = normalizeSymbol(symbol);
+    const clampedLimit = Math.min(Math.max(1, Number(limit) || 50), 200);
+    const url = `${this.baseUrl}/v5/market/orderbook?category=spot&symbol=${encodeURIComponent(
+      normSymbol
+    )}&limit=${clampedLimit}`;
+
+    const { data } = await fetchJsonWithMetrics(url, {
+      providerId: this.id,
+      timeoutMs: this.timeoutMs,
+      fetchFn: this.fetchFn,
+      onLatency: this.onLatency,
+    });
+    this._assertEnvelope(data, url);
+
+    const result = data?.result || {};
+    return {
+      symbol: normSymbol,
+      lastUpdateId: Number(result.u) || Number(result.seq) || Number(result.ts) || Date.now(),
+      bids: Array.isArray(result.b) ? result.b : [],
+      asks: Array.isArray(result.a) ? result.a : [],
+      source: this.id,
+      updatedAt: Number(result.ts) || Number(data?.time) || Date.now(),
+    };
+  }
+
+  async getAggTrades(symbol, limit = 80) {
+    const normSymbol = normalizeSymbol(symbol);
+    // Bybit V5 spot recent-trade caps limit at 60
+    const clampedLimit = Math.min(Math.max(1, Number(limit) || 60), 60);
+    const url = `${this.baseUrl}/v5/market/recent-trade?category=spot&symbol=${encodeURIComponent(
+      normSymbol
+    )}&limit=${clampedLimit}`;
+
+    const { data } = await fetchJsonWithMetrics(url, {
+      providerId: this.id,
+      timeoutMs: this.timeoutMs,
+      fetchFn: this.fetchFn,
+      onLatency: this.onLatency,
+    });
+    this._assertEnvelope(data, url);
+
+    const list = Array.isArray(data?.result?.list) ? data.result.list : [];
+    const now = Date.now();
+    const out = [];
+
+    for (const item of list) {
+      if (!item) continue;
+      const price = Number(item.price);
+      const qty = Number(item.size);
+      if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(qty) || qty <= 0) continue;
+
+      const side = String(item.side || '').toUpperCase() === 'SELL' ? 'SELL' : 'BUY';
+      const isBuyerMaker = side === 'SELL';
+      const valueUsdt = Number((price * qty).toPrecision(12));
+      const timestamp = Number(item.time) > 0 ? Number(item.time) : now;
+
+      out.push({
+        id: String(item.execId || `${timestamp}-${price}-${qty}`),
+        symbol: normSymbol,
+        price,
+        qty,
+        valueUsdt,
+        side,
+        isBuyerMaker,
+        isLarge: valueUsdt >= 10000,
+        timestamp,
+        source: this.id,
+      });
+    }
+
+    return out;
+  }
 }
 
 function createBybitProvider(options = {}) {
@@ -204,4 +278,6 @@ module.exports = {
   getExchangeInfo: (...args) => bybitProvider.getExchangeInfo(...args),
   getTickers: (...args) => bybitProvider.getTickers(...args),
   getKlines: (...args) => bybitProvider.getKlines(...args),
+  getDepthSnapshot: (...args) => bybitProvider.getDepthSnapshot(...args),
+  getAggTrades: (...args) => bybitProvider.getAggTrades(...args),
 };
