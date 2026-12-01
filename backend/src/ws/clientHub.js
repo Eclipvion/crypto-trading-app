@@ -62,6 +62,7 @@ function createClientHub({
   upstreamManager,
   depthSyncService: externalDepthSync,
   tradesBufferService: externalTradesBuffer,
+  paperTradeEngine = null,
   path = '/ws',
   batchIntervalMs = env.TICKER_BATCH_INTERVAL_MS,
   intelBatchIntervalMs = DEFAULT_INTEL_BATCH_MS,
@@ -148,11 +149,32 @@ function createClientHub({
     }
   };
 
+  const onPortfolioEvent = (eventPayload) => {
+    let serialized = null;
+    for (const client of clients) {
+      if (client.readyState !== WebSocket.OPEN) continue;
+      if (!client._channels || !client._channels.has('portfolio:events')) continue;
+      if (serialized === null) {
+        serialized = JSON.stringify({
+          type: 'portfolio:event',
+          channel: 'portfolio:events',
+          eventType: eventPayload?.eventType || 'portfolio:event',
+          data: eventPayload,
+          ts: eventPayload?.ts || Date.now(),
+        });
+      }
+      safeSend(client, serialized);
+    }
+  };
+
   upstreamManager.on('tickers', onTickers);
   upstreamManager.on('kline', onKline);
   upstreamManager.on('status', onStatus);
   depthSyncService.on('depth', onDepth);
   tradesBufferService.on('trade', onTrade);
+  if (paperTradeEngine && typeof paperTradeEngine.on === 'function') {
+    paperTradeEngine.on('portfolio:event', onPortfolioEvent);
+  }
 
   const batchTimer = setInterval(() => {
     if (pendingTickerDeltas.size === 0) return;
@@ -329,6 +351,9 @@ function createClientHub({
                 ts: Date.now(),
               })
             );
+          } else if (trimmed === 'portfolio:events') {
+            ws._channels.add('portfolio:events');
+            subscribed.push('portfolio:events');
           } else if (trimmed.startsWith('kline:')) {
             const parsed = parseKlineChannel(trimmed);
             if (parsed) {
@@ -439,7 +464,11 @@ function createClientHub({
           if (typeof ch !== 'string') continue;
           const trimmed = ch.trim();
 
-          if (trimmed === 'tickers:all' || trimmed === 'status:provider') {
+          if (
+            trimmed === 'tickers:all' ||
+            trimmed === 'status:provider' ||
+            trimmed === 'portfolio:events'
+          ) {
             ws._channels.delete(trimmed);
             unsubscribed.push(trimmed);
           } else if (trimmed.startsWith('kline:')) {
@@ -506,6 +535,9 @@ function createClientHub({
     upstreamManager.off('status', onStatus);
     depthSyncService.off('depth', onDepth);
     tradesBufferService.off('trade', onTrade);
+    if (paperTradeEngine && typeof paperTradeEngine.off === 'function') {
+      paperTradeEngine.off('portfolio:event', onPortfolioEvent);
+    }
 
     for (const client of clients) {
       cleanupClientSubscriptions(client);
@@ -532,6 +564,8 @@ function createClientHub({
     clients,
     depthSyncService,
     tradesBufferService,
+    paperTradeEngine,
+    broadcastPortfolioEvent: onPortfolioEvent,
     close,
     getConnectedCount: () => clients.size,
   };

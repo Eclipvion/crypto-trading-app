@@ -1,13 +1,16 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
     Typography, TextField, FormControl, InputLabel, Select, MenuItem,
-    ToggleButtonGroup, ToggleButton, Box, Divider, Slider, Chip, Stack, Button
+    ToggleButtonGroup, ToggleButton, Box, Divider, Slider, Chip, Stack, Button, Alert
 } from '@mui/material';
 import TrendingUpIcon from '@mui/icons-material/TrendingUp';
 import TrendingDownIcon from '@mui/icons-material/TrendingDown';
 import BoltIcon from '@mui/icons-material/Bolt';
 import LocalOfferIcon from '@mui/icons-material/LocalOffer';
+import ScienceIcon from '@mui/icons-material/Science';
+import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet';
 import CalculatorSummaryCard from './CalculatorSummaryCard';
+import { usePaperTrading } from '../../context/PaperTradingContext';
 import './PnlCalculatorTab.css';
 
 // Exchange fee table — defined here so it is never undefined
@@ -57,8 +60,78 @@ function PnlCalculatorTab({
     hasTokenDiscount,
     setHasTokenDiscount,
     stopLossPrice,
-    setStopLossPrice
+    setStopLossPrice,
+    onOpenPortfolio
 }) {
+    const { wallet, placePaperOrder } = usePaperTrading();
+    const [simSubmitting, setSimSubmitting] = useState(false);
+    const [simFeedback, setSimFeedback] = useState(null);
+
+    const activeSymbol = selectedCoin?.symbol || (coinSel ? `${coinSel}USDT` : 'BTCUSDT');
+
+    const handleSyncSimulatorWallet = () => {
+        const avail = Number(wallet?.availableBalanceUsdt || 0);
+        if (avail > 0) {
+            const cleanStr = avail.toFixed(2);
+            setWalletBalance(cleanStr);
+            if (walletPercent > 0) {
+                setEntryAmount(((avail * walletPercent) / 100).toFixed(2));
+            }
+        }
+    };
+
+    const handleExecutePaperTrade = async () => {
+        setSimFeedback(null);
+        setSimSubmitting(true);
+        try {
+            const isMarket = orderType === 'market';
+            const execPrice = isMarket ? Number(currentPrice || 0) : Number(entryPrice || 0);
+            const marginVal = Number(entryAmount || 0);
+            const levVal = marketType === 'futures' ? (parseInt(leverage, 10) || 1) : 1;
+
+            if (marketType === 'spot' && positionType === 'short') {
+                throw new Error('Spot simulator supports 1x LONG (Buy) only. Switch Market Type to USDT Futures to execute a SHORT.');
+            }
+            if (isMarket && (!Number.isFinite(execPrice) || execPrice <= 0)) {
+                throw new Error(`Waiting for real incoming live market price for ${activeSymbol}.`);
+            }
+            if (!isMarket && (!Number.isFinite(execPrice) || execPrice <= 0)) {
+                throw new Error('Enter a valid Limit Entry Price above $0.');
+            }
+            if (!Number.isFinite(marginVal) || marginVal <= 0) {
+                throw new Error('Enter a valid Entry Position margin amount in USDT.');
+            }
+
+            const tpVal = exitPrice && Number(exitPrice) > 0 ? Number(exitPrice) : null;
+            const slVal = stopLossPrice && Number(stopLossPrice) > 0 ? Number(stopLossPrice) : null;
+
+            const res = await placePaperOrder({
+                symbol: activeSymbol,
+                marketType,
+                side: positionType,
+                orderType,
+                price: execPrice,
+                livePrice: Number(currentPrice || 0),
+                marginUsdt: marginVal,
+                preferMarginSizing: true,
+                leverage: levVal,
+                tpPrice: tpVal,
+                slPrice: slVal,
+            });
+
+            setSimFeedback({
+                severity: 'success',
+                message: res?.event?.message || `Simulated ${positionType.toUpperCase()} ${activeSymbol} submitted to Paper Wallet!`,
+            });
+        } catch (err) {
+            setSimFeedback({
+                severity: 'error',
+                message: err.message || 'Unable to execute simulated trade',
+            });
+        } finally {
+            setSimSubmitting(false);
+        }
+    };
     // Quick wallet % setter
     const setQuickPercent = (pct) => {
         setWalletPercent(pct);
@@ -460,7 +533,7 @@ function PnlCalculatorTab({
             </Box>
 
             {/* Results Output Summary Column */}
-            <Box sx={{ flex: 1 }}>
+            <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2 }}>
                 <CalculatorSummaryCard
                     entryAmount={entryAmount}
                     leverage={numLeverage}
@@ -486,6 +559,101 @@ function PnlCalculatorTab({
                     feeDescription={rawFeeObj.description}
                     customTitle="PnL & Liquidation Overview"
                 />
+
+                {/* 1-Click Paper Trading Simulator Execution Box */}
+                <Box
+                    sx={{
+                        p: 2,
+                        borderRadius: '12px',
+                        bgcolor: 'rgba(14, 18, 28, 0.9)',
+                        border: '1px solid rgba(0, 229, 255, 0.22)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 1.25,
+                    }}
+                >
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                            <ScienceIcon sx={{ fontSize: 17, color: '#ffab00' }} />
+                            <Typography
+                                sx={{
+                                    fontFamily: "'Space Grotesk', sans-serif",
+                                    fontWeight: 800,
+                                    fontSize: '0.78rem',
+                                    letterSpacing: '0.6px',
+                                    color: '#ffab00',
+                                    textTransform: 'uppercase',
+                                }}
+                            >
+                                Paper Trading Simulator
+                            </Typography>
+                        </Box>
+
+                        <Chip
+                            icon={<AccountBalanceWalletIcon sx={{ fontSize: '14px !important', color: '#00e5ff !important' }} />}
+                            label={`Avail: $${Number(wallet?.availableBalanceUsdt || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USDT`}
+                            size="small"
+                            clickable
+                            onClick={handleSyncSimulatorWallet}
+                            title="Click to sync Calculator Wallet Balance with your Paper Simulator balance"
+                            sx={{
+                                fontFamily: "'JetBrains Mono', monospace",
+                                fontSize: '0.7rem',
+                                color: '#00e5ff',
+                                borderColor: 'rgba(0, 229, 255, 0.3)',
+                                bgcolor: 'rgba(0, 229, 255, 0.08)',
+                            }}
+                        />
+                    </Box>
+
+                    <Typography variant="caption" sx={{ color: 'text.secondary', lineHeight: 1.45 }}>
+                        Execute this calculated <strong>{activeSymbol}</strong> {marketType === 'spot' ? 'Spot (1x)' : `Futures (${numLeverage}x)`}{' '}
+                        <strong>{positionType.toUpperCase()}</strong> {orderType.toUpperCase()} order with{' '}
+                        <strong>${Number(entryAmount || 0).toLocaleString()} USDT</strong> margin
+                        {exitPrice ? `, TP $${exitPrice}` : ''}
+                        {stopLossPrice ? `, SL $${stopLossPrice}` : ''} directly in your virtual demo wallet.
+                    </Typography>
+
+                    {simFeedback && (
+                        <Alert
+                            severity={simFeedback.severity}
+                            onClose={() => setSimFeedback(null)}
+                            action={
+                                simFeedback.severity === 'success' && onOpenPortfolio ? (
+                                    <Button color="inherit" size="small" onClick={onOpenPortfolio}>
+                                        Open Portfolio
+                                    </Button>
+                                ) : null
+                            }
+                            sx={{ py: 0.25 }}
+                        >
+                            {simFeedback.message}
+                        </Alert>
+                    )}
+
+                    <Button
+                        fullWidth
+                        variant="contained"
+                        disabled={simSubmitting}
+                        onClick={handleExecutePaperTrade}
+                        startIcon={<ScienceIcon />}
+                        sx={{
+                            py: 1.15,
+                            fontWeight: 800,
+                            letterSpacing: '0.4px',
+                            background: 'linear-gradient(135deg, #00e5ff 0%, #00e676 100%)',
+                            color: '#06090e',
+                            boxShadow: '0 4px 16px rgba(0, 229, 255, 0.25)',
+                            '&:hover': {
+                                background: 'linear-gradient(135deg, #33ebff 0%, #33eb91 100%)',
+                            },
+                        }}
+                    >
+                        {simSubmitting
+                            ? 'Submitting Demo Order…'
+                            : 'Send to Paper Simulator (Execute Demo Trade)'}
+                    </Button>
+                </Box>
             </Box>
         </Box>
     );

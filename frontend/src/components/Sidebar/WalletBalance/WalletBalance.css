@@ -1,73 +1,120 @@
 .wallet-balance-container {
   width: 100%;
-  padding: 14px 16px;
-  background: rgba(18, 22, 33, 0.4);
-  border: 1px solid rgba(255, 255, 255, 0.04);
+  padding: 12px 13px;
+  background: rgba(18, 22, 33, 0.55);
+  border: 1px solid rgba(0, 229, 255, 0.12);
   backdrop-filter: blur(12px);
-  border-radius: 14px;
+  border-radius: 12px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  transition: all 0.3s ease;
-  margin-top: 10px;
+  gap: 6px;
+  transition: all 0.25s ease;
+  cursor: pointer;
+  flex-shrink: 0;
 }
 
-.wallet-balance-container:hover {
-  background: rgba(18, 22, 33, 0.55);
-  border-color: rgba(0, 229, 255, 0.12);
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
+.wallet-balance-container:hover,
+.wallet-balance-container.active {
+  background: rgba(18, 26, 40, 0.78);
+  border-color: rgba(0, 229, 255, 0.35);
+  box-shadow: 0 4px 18px rgba(0, 229, 255, 0.12);
 }
 
 .wallet-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 6px;
 }
 
 .wallet-header-left {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  min-width: 0;
 }
 
 .wallet-icon {
-  font-size: 1.1rem !important;
-  color: var(--text-secondary);
+  font-size: 1rem !important;
+  color: #00e5ff;
 }
 
 .wallet-title {
   color: var(--text-secondary);
   font-family: 'Space Grotesk', sans-serif !important;
   font-weight: 700 !important;
-  font-size: 0.65rem !important;
-  letter-spacing: 0.8px !important;
+  font-size: 0.62rem !important;
+  letter-spacing: 0.7px !important;
+  white-space: nowrap;
+}
+
+.wallet-sim-pill {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 0.54rem;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  padding: 1px 6px;
+  border-radius: 99px;
+  color: #ffab00;
+  background: rgba(255, 171, 0, 0.12);
+  border: 1px solid rgba(255, 171, 0, 0.32);
+  white-space: nowrap;
 }
 
 .balance-amount {
-  font-family: 'Space Grotesk', sans-serif !important;
+  font-family: 'JetBrains Mono', 'Space Grotesk', monospace !important;
   font-weight: 800 !important;
-  font-size: 1.25rem !important;
+  font-size: 1.08rem !important;
   color: var(--text-light);
-  letter-spacing: 0.5px;
+  letter-spacing: 0.3px;
+  line-height: 1.2 !important;
 }
 
 .balance-currency {
-  font-size: 0.8rem !important;
+  font-size: 0.7rem !important;
   color: var(--text-secondary);
-  font-weight: 600;
+  font-weight: 700;
+  font-family: 'Space Grotesk', sans-serif;
+}
+
+.wallet-avail-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+}
+
+.wallet-avail-text {
+  color: var(--text-secondary);
+  font-family: 'JetBrains Mono', 'Space Grotesk', monospace !important;
+  font-size: 0.64rem !important;
+  font-weight: 600 !important;
+}
+
+.wallet-open-pill {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 0.56rem;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 5px;
+  color: #00e5ff;
+  background: rgba(0, 229, 255, 0.12);
+  border: 1px solid rgba(0, 229, 255, 0.28);
 }
 
 .pnl-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 4px;
 }
 
 .pnl-label {
   color: var(--text-secondary);
-  font-weight: 600 !important;
-  font-size: 0.65rem !important;
+  font-weight: 700 !important;
+  font-size: 0.6rem !important;
   font-family: 'Space Grotesk', sans-serif !important;
+  white-space: nowrap;
 }
 
 .pnl-chip {
@@ -76,17 +123,18 @@
   gap: 2px;
   color: var(--neon-green);
   font-weight: 700 !important;
-  font-size: 0.7rem !important;
-  font-family: 'Space Grotesk', sans-serif !important;
+  font-size: 0.66rem !important;
+  font-family: 'JetBrains Mono', 'Space Grotesk', monospace !important;
+  white-space: nowrap;
 }
 
 .pnl-icon {
-  font-size: 0.85rem !important;
+  font-size: 0.8rem !important;
 }
 
 .sparkline-chart {
   width: 100%;
-  margin-top: 4px;
+  margin-top: 2px;
   overflow: hidden;
   border-radius: 4px;
 }

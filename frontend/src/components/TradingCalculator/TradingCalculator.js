@@ -72,6 +72,7 @@ const TradingCalculator = ({
   setCalcLeverage,
   calcMarketType = 'futures',
   setCalcMarketType,
+  onOpenPortfolio,
 }) => {
   const {
     availableCoins: streamCoins,
@@ -812,6 +813,7 @@ const TradingCalculator = ({
               stopLossPrice={stopLossPrice}
               setStopLossPrice={setStopLossPrice}
               currentPrice={coinData ? coinData.price : null}
+              onOpenPortfolio={onOpenPortfolio}
             />
           )}
 

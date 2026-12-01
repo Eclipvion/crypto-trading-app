@@ -13,9 +13,13 @@ const { createTradesBufferService } = require('./services/tradesBuffer.service')
 const {
   binanceFuturesProvider: defaultFuturesProvider,
 } = require('./providers/binanceFuturesProvider');
+const { createSqliteDb } = require('./db/sqlite');
+const { createPaperTradeEngine } = require('./services/paperTrade.engine');
 const { createClientHub } = require('./ws/clientHub');
 const { createMarketRouter } = require('./routes/market.routes');
 const { createIntelligenceRouter } = require('./routes/intelligence.routes');
+const { createPortfolioRouter } = require('./routes/portfolio.routes');
+const { createSyncRouter } = require('./routes/sync.routes');
 
 function buildCorsOptions(corsOrigin = env.CORS_ORIGIN) {
   if (!corsOrigin || corsOrigin === '*') {
@@ -37,6 +41,15 @@ function createApp(options = {}) {
   const tradesBufferService =
     options.tradesBufferService || createTradesBufferService({ upstreamManager });
   const futuresProvider = options.futuresProvider || defaultFuturesProvider;
+  const sqliteDb = options.sqliteDb || createSqliteDb({ dbPath: options.dbPath });
+  const paperTradeEngine =
+    options.paperTradeEngine ||
+    createPaperTradeEngine({
+      sqliteDb,
+      upstreamManager,
+      depthSyncService,
+      symbolFilters: options.symbolFilters,
+    });
 
   const app = express();
   app.disable('x-powered-by');
@@ -48,7 +61,7 @@ function createApp(options = {}) {
   );
   app.use(compression());
   app.use(cors(buildCorsOptions(options.corsOrigin)));
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '2mb' }));
 
   // Expose core services on app.locals for downstream route extensions
   app.locals.upstreamManager = upstreamManager;
@@ -57,7 +70,23 @@ function createApp(options = {}) {
   app.locals.depthSyncService = depthSyncService;
   app.locals.tradesBufferService = tradesBufferService;
   app.locals.futuresProvider = futuresProvider;
+  app.locals.sqliteDb = sqliteDb;
+  app.locals.paperTradeEngine = paperTradeEngine;
 
+  app.use(
+    '/api/v1/portfolio',
+    createPortfolioRouter({
+      paperTradeEngine,
+      upstreamManager,
+    })
+  );
+  app.use(
+    '/api/v1/sync',
+    createSyncRouter({
+      sqliteDb,
+      paperTradeEngine,
+    })
+  );
   app.use(
     '/api/v1/intel',
     createIntelligenceRouter({
@@ -95,11 +124,22 @@ function createServer(options = {}) {
   const taWorkerService = options.taWorkerService || defaultTaWorkerService;
   const ownsDepthSync = !options.depthSyncService;
   const ownsTradesBuffer = !options.tradesBufferService;
+  const ownsSqliteDb = !options.sqliteDb;
+  const ownsPaperEngine = !options.paperTradeEngine;
   const depthSyncService =
     options.depthSyncService || createDepthSyncService({ upstreamManager });
   const tradesBufferService =
     options.tradesBufferService || createTradesBufferService({ upstreamManager });
   const futuresProvider = options.futuresProvider || defaultFuturesProvider;
+  const sqliteDb = options.sqliteDb || createSqliteDb({ dbPath: options.dbPath });
+  const paperTradeEngine =
+    options.paperTradeEngine ||
+    createPaperTradeEngine({
+      sqliteDb,
+      upstreamManager,
+      depthSyncService,
+      symbolFilters: options.symbolFilters,
+    });
 
   const startUpstream =
     options.startUpstream !== undefined
@@ -114,6 +154,8 @@ function createServer(options = {}) {
     depthSyncService,
     tradesBufferService,
     futuresProvider,
+    sqliteDb,
+    paperTradeEngine,
   });
 
   const server = http.createServer(app);
@@ -122,6 +164,7 @@ function createServer(options = {}) {
     upstreamManager,
     depthSyncService,
     tradesBufferService,
+    paperTradeEngine,
     path: '/ws',
     batchIntervalMs: options.batchIntervalMs || env.TICKER_BATCH_INTERVAL_MS,
     intelBatchIntervalMs: options.intelBatchIntervalMs || 250,
@@ -166,6 +209,9 @@ function createServer(options = {}) {
     closed = true;
 
     await clientHub.close();
+    if (ownsPaperEngine) {
+      paperTradeEngine.shutdown();
+    }
     if (ownsDepthSync) {
       depthSyncService.shutdown();
     }
@@ -186,6 +232,10 @@ function createServer(options = {}) {
         server.close((err) => (err ? reject(err) : resolve()));
       });
     }
+
+    if (ownsSqliteDb) {
+      sqliteDb.close();
+    }
   }
 
   return {
@@ -199,6 +249,8 @@ function createServer(options = {}) {
     depthSyncService,
     tradesBufferService,
     futuresProvider,
+    sqliteDb,
+    paperTradeEngine,
     listen,
     close,
   };

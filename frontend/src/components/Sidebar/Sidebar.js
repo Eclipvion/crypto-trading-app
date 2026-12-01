@@ -12,13 +12,16 @@ import {
 import DashboardIcon from '@mui/icons-material/Dashboard';
 import CompareArrowsIcon from '@mui/icons-material/CompareArrows';
 import AssessmentIcon from '@mui/icons-material/Assessment';
+import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet';
 import TerminalIcon from '@mui/icons-material/Terminal';
 import CloseIcon from '@mui/icons-material/Close';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
+import WalletBalance from './WalletBalance/WalletBalance';
 import WatchlistPanel from './WatchlistPanel/WatchlistPanel';
 import MarketSummary from './MarketSummary/MarketSummary';
 import { useMarketStream } from '../../context/MarketStreamContext';
+import { usePaperTrading } from '../../context/PaperTradingContext';
 import './Sidebar.css';
 
 function getDotColor(connectionState) {
@@ -40,6 +43,7 @@ function Sidebar({
   onMobileMenuClose,
 }) {
   const { connectionState, activeProvider, measuredLatencyMs, lastUpdatedAt } = useMarketStream();
+  const { openPositions } = usePaperTrading();
 
   const [isMobileView, setIsMobileView] = useState(
     typeof window !== 'undefined' ? window.innerWidth < 900 : false
@@ -73,6 +77,12 @@ function Sidebar({
     { name: 'Dashboard', icon: <DashboardIcon />, view: 'market' },
     { name: 'Analytics', icon: <AssessmentIcon />, view: 'analysis' },
     { name: 'Trade', icon: <CompareArrowsIcon />, view: 'calculator' },
+    {
+      name: 'Portfolio',
+      icon: <AccountBalanceWalletIcon />,
+      view: 'portfolio',
+      badgeCount: openPositions.length,
+    },
   ];
 
   const showExpandedContent = isMobileView || !isCollapsed;
@@ -201,6 +211,24 @@ function Sidebar({
                   }}
                 />
               )}
+              {showExpandedContent && item.badgeCount > 0 && (
+                <Box
+                  component="span"
+                  sx={{
+                    px: 0.7,
+                    py: 0.1,
+                    borderRadius: '99px',
+                    fontSize: '0.62rem',
+                    fontWeight: 800,
+                    fontFamily: "'JetBrains Mono', monospace",
+                    bgcolor: 'rgba(0, 229, 255, 0.15)',
+                    color: '#00e5ff',
+                    border: '1px solid rgba(0, 229, 255, 0.3)',
+                  }}
+                >
+                  {item.badgeCount}
+                </Box>
+              )}
               {isActive && <Box className="active-glow-bar" />}
             </ListItem>
           );
@@ -215,7 +243,7 @@ function Sidebar({
         })}
       </List>
 
-      {/* Scrollable Middle Widgets (Market Pulse + Starred Watchlist) */}
+      {/* Scrollable Middle Widgets (Paper Wallet + Market Pulse + Starred Watchlist) */}
       {showExpandedContent && (
         <Box
           className="sidebar-widgets-scroll"
@@ -231,6 +259,13 @@ function Sidebar({
             pb: 1.5,
           }}
         >
+          <WalletBalance
+            isActive={viewMode === 'portfolio'}
+            onOpenPortfolio={() => {
+              onViewModeChange('portfolio');
+              if (isMobileView && onMobileMenuClose) onMobileMenuClose();
+            }}
+          />
           <MarketSummary />
           <WatchlistPanel
             availableCoins={availableCoins}

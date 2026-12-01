@@ -6,13 +6,15 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
-import { Box, Typography, AppBar, Toolbar, IconButton, Tooltip } from '@mui/material';
+import { Box, Typography, AppBar, Toolbar, IconButton, Tooltip, Snackbar, Alert, Button } from '@mui/material';
 import MenuIcon from '@mui/icons-material/Menu';
 import MarketData from './components/MarketData/MarketData';
 import TradingCalculator from './components/TradingCalculator/TradingCalculator';
 import TradingAnalysis from './components/TradingAnalysis/TradingAnalysis';
+import PortfolioView from './components/Portfolio/PortfolioView';
 import Sidebar from './components/Sidebar/Sidebar';
 import { useMarketStream } from './context/MarketStreamContext';
+import { usePaperTrading } from './context/PaperTradingContext';
 import './App.css';
 
 const theme = createTheme({
@@ -324,6 +326,7 @@ function App() {
     measuredLatencyMs,
     lastUpdatedAt,
   } = useMarketStream();
+  const { activeToast, dismissToast } = usePaperTrading();
 
   const [selectedCoin, setSelectedCoin] = useState(null);
   const [coinSel, setCoinSel] = useState('');
@@ -845,6 +848,19 @@ function App() {
                     setCalcLeverage={setCalcLeverage}
                     calcMarketType={calcMarketType}
                     setCalcMarketType={setCalcMarketType}
+                    onOpenPortfolio={() => setViewMode('portfolio')}
+                  />
+                </Box>
+              )}
+
+              {viewMode === 'portfolio' && (
+                <Box className="portfolio-section">
+                  <PortfolioView
+                    selectedCoin={selectedCoin}
+                    coinSel={coinSel}
+                    availableCoins={availableCoins}
+                    onCoinSelect={handleSelectCoinChange}
+                    onCoinSelChange={setCoinSel}
                   />
                 </Box>
               )}
@@ -856,7 +872,7 @@ function App() {
         <Box
           sx={{
             display: { xs: 'grid', md: 'none' },
-            gridTemplateColumns: 'repeat(3, 1fr)',
+            gridTemplateColumns: 'repeat(4, 1fr)',
             borderTop: '1px solid rgba(255, 255, 255, 0.08)',
             bgcolor: 'rgba(8, 10, 16, 0.96)',
             backdropFilter: 'blur(20px)',
@@ -869,6 +885,7 @@ function App() {
             { id: 'market', label: 'Dashboard' },
             { id: 'analysis', label: 'Analytics' },
             { id: 'calculator', label: 'Trade Calc' },
+            { id: 'portfolio', label: 'Portfolio' },
           ].map((tab) => {
             const active = viewMode === tab.id;
             return (
@@ -877,6 +894,7 @@ function App() {
                 onClick={() => setViewMode(tab.id)}
                 sx={{
                   py: 1.1,
+                  px: 0.25,
                   textAlign: 'center',
                   cursor: 'pointer',
                   position: 'relative',
@@ -884,8 +902,9 @@ function App() {
                   bgcolor: active ? 'rgba(0, 229, 255, 0.06)' : 'transparent',
                   fontFamily: "'Space Grotesk', sans-serif",
                   fontWeight: active ? 800 : 600,
-                  fontSize: '0.78rem',
-                  letterSpacing: '0.4px',
+                  fontSize: { xs: '0.7rem', sm: '0.78rem' },
+                  letterSpacing: '0.3px',
+                  whiteSpace: 'nowrap',
                   transition: 'all 0.2s ease',
                 }}
               >
@@ -907,6 +926,43 @@ function App() {
             );
           })}
         </Box>
+
+        {/* Global Paper Simulator Event Toast Notifications */}
+        <Snackbar
+          open={Boolean(activeToast)}
+          autoHideDuration={4500}
+          onClose={dismissToast}
+          anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+        >
+          {activeToast ? (
+            <Alert
+              severity={activeToast.severity || 'info'}
+              variant="filled"
+              onClose={dismissToast}
+              action={
+                viewMode !== 'portfolio' ? (
+                  <Button
+                    color="inherit"
+                    size="small"
+                    onClick={() => {
+                      setViewMode('portfolio');
+                      dismissToast();
+                    }}
+                  >
+                    Portfolio
+                  </Button>
+                ) : null
+              }
+              sx={{
+                fontWeight: 700,
+                fontFamily: "'Space Grotesk', sans-serif",
+                boxShadow: '0 8px 28px rgba(0, 0, 0, 0.55)',
+              }}
+            >
+              [SIMULATOR] {activeToast.message}
+            </Alert>
+          ) : undefined}
+        </Snackbar>
       </Box>
     </ThemeProvider>
   );

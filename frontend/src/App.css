@@ -49,14 +49,16 @@
 }
 
 .trading-layout.analysis-view,
-.trading-layout.calculator-view {
+.trading-layout.calculator-view,
+.trading-layout.portfolio-view {
   padding: 0;
   gap: 0;
 }
 
 .market-data-section,
 .analysis-section,
-.calculator-section {
+.calculator-section,
+.portfolio-section {
   flex: 1;
   width: 100%;
   max-width: 100%;
@@ -126,13 +128,15 @@
   }
 
   .trading-layout.analysis-view,
-  .trading-layout.calculator-view {
+  .trading-layout.calculator-view,
+  .trading-layout.portfolio-view {
     padding: 0 !important;
   }
 
   .market-data-section,
   .analysis-section,
-  .calculator-section {
+  .calculator-section,
+  .portfolio-section {
     height: auto !important;
     min-height: 100%;
     overflow: visible !important;

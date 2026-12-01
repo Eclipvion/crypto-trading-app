@@ -1,11 +1,11 @@
 # STATE.md — Session Memory
 
 ## Current Position
-- **Completed:** Phase 0, Phase 1 + B1, Phase 2A + 2B, Phase 3 + B2
-- **Active Wave:** Wave 3 — Phase 4 + B3 (Paper Trading Wallet, SQLite + IndexedDB `storage.js`, 24/7 Execution Engine & Portfolio Journal)
+- **Completed:** Phase 0, Phase 1 + B1, Phase 2A + 2B, Phase 3 + B2, Phase 4 + B3
+- **Active Wave:** Wave 4 — Phase 5 + B4 (Volume Heatmap, Top-100 Screener Worker, 5-TF Confluence Matrix, Closed-Tab VAPID Push Alerts, `Ctrl+K` Command Palette, Saved Templates & Optional Share Cards)
 
-## Wave 2 Summary
-- **Objective:** Upgrade `TechnicalTab` to a full Pro Charting Workspace (`1m`..`1M`, Heikin-Ashi/Line/Area, EMA/BB/VWAP/SuperTrend/Fib/Pivot overlays, synced RSI & MACD sub-panes, Set-on-Chart, Multi-Chart `1x1/2x1/2x2`, PNG export) and add real Spot/Futures Market Intelligence (`U`/`u`/`lastUpdateId` Order Book sync, Depth Chart, `@aggTrade` Large Trades, public `fapi` Futures dashboard).
+## Wave 3 Summary
+- **Objective:** Build swappable `storage.js` (`LocalIndexedDbDriver` <-> `BackendSyncDriver`), Node 24 built-in `node:sqlite` WAL database (`backend/src/db/sqlite.js`), 24/7 `paperTrade.engine.js` with `decimal.js` & `exchangeFilters`, active `$10,000` `WalletBalance` widget, 1-click calculator paper execution, and full `Portfolio & Trade Journal` view.
 - **Verification:**
-  - `node --test backend/tests/*.test.js` -> `13/13 passed`
+  - `node --test backend/tests/*.test.js` -> `18/18 passed`
   - `npm --prefix frontend run build` -> `Compiled successfully` (0 errors, 0 warnings)

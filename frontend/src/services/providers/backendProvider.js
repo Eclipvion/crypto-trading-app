@@ -411,8 +411,13 @@ export const backendAdapter = {
           return;
         }
 
-        if (msg.channel && customChannelListeners.has(msg.channel)) {
-          dispatchCustomChannel(msg.channel, msg);
+        const customChannelKey = msg.channel || (type && customChannelListeners.has(type) ? type : '');
+        if (customChannelKey && customChannelListeners.has(customChannelKey)) {
+          dispatchCustomChannel(customChannelKey, msg);
+          return;
+        }
+        if (type && type.startsWith('portfolio:') && customChannelListeners.has('portfolio:events')) {
+          dispatchCustomChannel('portfolio:events', msg);
           return;
         }
 
