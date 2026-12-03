@@ -20,7 +20,7 @@ import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import WalletBalance from './WalletBalance/WalletBalance';
 import WatchlistPanel from './WatchlistPanel/WatchlistPanel';
 import MarketSummary from './MarketSummary/MarketSummary';
-import { useMarketStream } from '../../context/MarketStreamContext';
+import { useMarketStreamMeta } from '../../context/MarketStreamContext';
 import { usePaperTrading } from '../../context/PaperTradingContext';
 import './Sidebar.css';
 
@@ -42,7 +42,7 @@ function Sidebar({
   mobileMenuOpen,
   onMobileMenuClose,
 }) {
-  const { connectionState, activeProvider, measuredLatencyMs, lastUpdatedAt } = useMarketStream();
+  const { connectionState, activeProvider, measuredLatencyMs } = useMarketStreamMeta();
   const { openPositions } = usePaperTrading();
 
   const [isMobileView, setIsMobileView] = useState(
@@ -89,9 +89,7 @@ function Sidebar({
   const dotColor = getDotColor(connectionState);
   const latencySuffix = measuredLatencyMs !== null ? ` (${measuredLatencyMs}ms)` : '';
   const statusSummary = `${connectionState} • ${activeProvider}${latencySuffix}`;
-  const fullTooltip = `${statusSummary}${
-    lastUpdatedAt ? ` • Updated ${new Date(lastUpdatedAt).toLocaleTimeString()}` : ''
-  }`;
+  const fullTooltip = statusSummary;
 
   return (
     <Box
@@ -323,4 +321,4 @@ function Sidebar({
   );
 }
 
-export default Sidebar;
+export default React.memo(Sidebar);

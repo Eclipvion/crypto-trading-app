@@ -277,6 +277,7 @@ function MarketData({
     volBreakout: false,
   });
   const [sortConfig, setSortConfig] = useState({ key: 'quoteVolume', dir: 'desc' });
+  const [visibleLimit, setVisibleLimit] = useState(45);
   const [screenerTick, setScreenerTick] = useState(0);
 
   const [analysis, setAnalysis] = useState(null);
@@ -522,8 +523,7 @@ function MarketData({
       return (a.rank || 9999) - (b.rank || 9999);
     });
 
-    // Keep DOM nimble while exposing broad screener depth
-    return hasActiveFilters ? sorted.slice(0, 120) : sorted.slice(0, 80);
+    return sorted;
   }, [
     screenerPayload.items,
     marketType,
@@ -531,8 +531,16 @@ function MarketData({
     favorites,
     techFilters,
     sortConfig,
-    hasActiveFilters,
   ]);
+
+  useEffect(() => {
+    setVisibleLimit(45);
+  }, [marketType, selectedSector, techFilters, sortConfig]);
+
+  const displayedRows = useMemo(
+    () => filteredAndSortedRows.slice(0, visibleLimit),
+    [filteredAndSortedRows, visibleLimit]
+  );
 
   // Load real 500-candle OHLCV Technical Analysis + live Kline updates for selected coin
   useEffect(() => {
@@ -1372,7 +1380,8 @@ function MarketData({
                         : 'No USDT pairs currently match the selected filters.'}
                     </div>
                   ) : (
-                    filteredAndSortedRows.map((coin, i) => {
+                    <>
+                      {displayedRows.map((coin, i) => {
                       const outsideTop100 = coin.indicatorStatus === 'OUTSIDE_TOP_100';
                       const indTooltip = outsideTop100
                         ? 'Indicator not calculated (Outside Top-100 24h Volume)'
@@ -1500,7 +1509,39 @@ function MarketData({
                           </span>
                         </div>
                       );
-                    })
+                    })}
+                      {filteredAndSortedRows.length > visibleLimit && (
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '10px',
+                            padding: '10px 12px',
+                            borderTop: '1px solid rgba(255,255,255,0.06)',
+                          }}
+                        >
+                          <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+                            Showing {displayedRows.length} of {filteredAndSortedRows.length} pairs
+                          </span>
+                          <button
+                            type="button"
+                            className="md-btn-buy"
+                            onClick={() => setVisibleLimit((prev) => prev + 80)}
+                          >
+                            +80 More
+                          </button>
+                          <button
+                            type="button"
+                            className="md-tab"
+                            style={{ padding: '3px 10px', fontSize: '0.7rem' }}
+                            onClick={() => setVisibleLimit(filteredAndSortedRows.length)}
+                          >
+                            Show All
+                          </button>
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               </div>

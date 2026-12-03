@@ -1,8 +1,9 @@
-import React, { useMemo } from 'react';
+import React from 'react';
 import { Box, Typography } from '@mui/material';
 import TrendingUpIcon from '@mui/icons-material/TrendingUp';
 import TrendingDownIcon from '@mui/icons-material/TrendingDown';
-import { useMarketStream } from '../../../context/MarketStreamContext';
+import { useMarketStreamMeta } from '../../../context/MarketStreamContext';
+import { useCarouselTickers } from '../../../services/marketTickerStore';
 import './WatchlistPanel.css';
 
 const formatWatchPrice = (price, isConnecting) => {
@@ -22,6 +23,8 @@ const formatWatchPrice = (price, isConnecting) => {
   return `$${price.toFixed(prec).replace(/0+$/, '')}`;
 };
 
+const EMPTY_FAVS = [];
+
 function WatchlistPanel({
   availableCoins: propCoins,
   onCoinSelect,
@@ -29,23 +32,11 @@ function WatchlistPanel({
   currentSymbol,
   favorites,
 }) {
-  const { tickersMap, availableCoins: streamCoins, connectionState } = useMarketStream();
+  const { availableCoins: streamCoins, connectionState } = useMarketStreamMeta();
   const coins = propCoins && propCoins.length > 0 ? propCoins : streamCoins;
   const isConnecting = connectionState === 'CONNECTING' || connectionState === 'RECONNECTING';
-
-  const watchlistData = useMemo(() => {
-    if (!Array.isArray(favorites) || favorites.length === 0) return [];
-    return favorites.map((favName) => {
-      const symbol = `${favName}USDT`;
-      const live = tickersMap[symbol];
-      return {
-        symbol,
-        name: favName,
-        price: live ? live.price : null,
-        change: live ? live.priceChangePercent : null,
-      };
-    });
-  }, [favorites, tickersMap]);
+  const safeFavs = Array.isArray(favorites) ? favorites : EMPTY_FAVS;
+  const watchlistData = useCarouselTickers(safeFavs);
 
   const handleSelect = (name) => {
     if (!coins || !coins.length) return;
@@ -118,4 +109,4 @@ function WatchlistPanel({
   );
 }
 
-export default WatchlistPanel;
+export default React.memo(WatchlistPanel);

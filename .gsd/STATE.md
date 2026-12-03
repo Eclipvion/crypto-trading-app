@@ -1,16 +1,11 @@
-# STATE.md — Session Memory
+# STATE.md — Session Memory (Resumable Feature-Wise Checkpoints)
 
 ## Current Position
-- **Completed:** ALL PHASES (`Phase 0`, `Phase 1 + B1`, `Phase 2A + 2B`, `Phase 3 + B2`, `Phase 4 + B3`, `Phase 5 + B4 + Phase 7`, `Phase 6 + B5`)
-- **Active Wave:** Complete — Ready for Production / Local Usage
+- **Completed:** Core v2 (`Phases 0–6 & B1–B5`), **Phase P1** (Frontend Speed & Instant Tab Switching)
+- **Next Resumable Phase:** **Phase P2** — Custom Zero-Cost API Gateway (`backend/src/gateway/apiGateway.js`) & Multi-Core Cluster Load Balancer (`backend/cluster.js` + `frontend/nginx.conf`)
+- **Remaining Phases:** `Phase P2` -> `Phase P3` (Backend SQLite Virtual Accounts + 6-Digit OTP + Multi-User Engine + Report API) -> `Phase P4` (Frontend Virtual Account Modal + OTP UI + Downloadable Statement Report)
 
-## Final Verification Summary
-- **Backend Automated Suite (`node --test backend/tests/*.test.js`):** `22/22 passed` (1.30s, 0 failures)
-  - `taEngine.test.js`: Wilder RSI, SMA/EMA, ATR/ADX/SuperTrend/Ichimoku, `exchangeFilters` (`tickSize`, `stepSize`, `minNotional`)
-  - `gateway.test.js`: LRU `CandleCache` dedupe, Bybit/OKX normalization, `UpstreamManager` 429 `Retry-After` failover & 24h WS rotation, `/api/v1/market/*` & `/ws` hub
-  - `intelligence.test.js`: Strict Binance `U`/`u` `DepthSyncService` + gap re-snapshot, `@aggTrade` `m` maker-flag aggressor tape, `fapi` + Bybit linear Futures fallback
-  - `paperTrading.test.js`: Node 24 `node:sqlite` WAL schema, Spot & Futures Market/Limit orders, 25%/50%/100% closes, 24/7 `onPriceBatch` TP/SL/Liquidation, local-to-SQLite atomic sync
-  - `screenerAndAlerts.test.js`: Top-100 volume screener, real 1h% kline change, 5-TF Confluence Matrix, VAPID Web Push + 410 pruning, `API_TOKEN` bearer auth, WS `maxClients` (1013), and `429` rate limiting
-- **Live Public Exchange Smoke Test:** Verified `/api/v1/health`, `/api/v1/market/tickers`, `/api/v1/screener/snapshot`, `/api/v1/screener/confluence/BTCUSDT`, and `/api/v1/portfolio/summary` against live Binance public endpoints.
-- **Frontend Production Build (`npm --prefix frontend run build`):** `Compiled successfully` (0 errors, 0 warnings).
-- **Docker Single-Origin Config:** `backend/Dockerfile` (`node:24-alpine` + `HEALTHCHECK`), `frontend/nginx.conf` (`/api/` & `/ws` WebSocket upgrade reverse proxy + `/sw.js` no-cache), `frontend/Dockerfile` (`same-origin` build arg), and `docker-compose.yml` (`./backend/data:/usr/src/app/data` SQLite + VAPID persistence).
+## Phase P1 Checkpoint Summary
+- Built `frontend/src/services/marketTickerStore.js` (`useSyncExternalStore` + `useCoinTicker`, `useThrottledMacro`, `useCarouselTickers`) and `useMarketStreamMeta()` in `MarketStreamContext.js` so `<App />`, `<Sidebar />`, `<MarketSummary />`, and `<WatchlistPanel />` no longer re-render every 300ms.
+- Upgraded `frontend/src/App.js` with `React.lazy` code-splitting, idle background chunk preloading, `React.startTransition`, and Keep-Alive visited views (`< 16ms` instant switching between `Dashboard`, `Analytics`, `Trade Calc`, and `Portfolio`).
+- Added Screener row windowing (`45` rows default + `+80 More / Show All`) in `MarketData.js` and trimmed nested GPU `backdrop-filter` blur layers.

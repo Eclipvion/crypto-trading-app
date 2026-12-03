@@ -35,11 +35,13 @@ import {
   upsertLiveCandle,
   computeCachedAnalysis,
 } from '../services/taWorkerClient';
+import { marketTickerStore } from '../services/marketTickerStore';
 
 const STORAGE_COINS_KEY = 'eclipvion_real_coins_v1';
 const STORAGE_TICKERS_KEY = 'eclipvion_real_tickers_v1';
 
 const MarketStreamContext = createContext(null);
+const MarketStreamMetaContext = createContext(null);
 
 function loadWarmCache() {
   try {
@@ -78,7 +80,11 @@ function saveWarmTickers(tickersMap) {
 }
 
 export function MarketStreamProvider({ children }) {
-  const warm = useMemo(() => loadWarmCache(), []);
+  const warm = useMemo(() => {
+    const loaded = loadWarmCache();
+    marketTickerStore.hydrate(loaded.tickers);
+    return loaded;
+  }, []);
 
   const [availableCoins, setAvailableCoins] = useState(warm.coins);
   const [tickersMap, setTickersMap] = useState(warm.tickers);
@@ -142,8 +148,10 @@ export function MarketStreamProvider({ children }) {
     }
   }, []);
 
-  // 300ms Batched Ticker Flush
+  // Flush incoming WS deltas into external selector store every 250ms,
+  // and batch React Context snapshot updates every 650ms to keep UI clicks ultra-snappy.
   useEffect(() => {
+    let lastReactStateFlush = 0;
     const batchInterval = setInterval(() => {
       if (!mountedRef.current || pendingTickersRef.current.size === 0) return;
 
@@ -152,22 +160,15 @@ export function MarketStreamProvider({ children }) {
       pendingTickersRef.current.clear();
       replaceSnapshotRef.current = false;
 
-      setTickersMap((prev) => {
-        const next = replaceAll ? {} : { ...prev };
-        for (let i = 0; i < updates.length; i++) {
-          const inc = updates[i];
-          const prevItem = prev[inc.symbol];
-          next[inc.symbol] = {
-            ...prevItem,
-            ...inc,
-            // Preserve 24h trade count when WS miniTicker doesn't carry count
-            count: inc.count !== null && inc.count !== undefined ? inc.count : prevItem?.count ?? null,
-          };
-        }
-        tickersMapRef.current = next;
-        return next;
-      });
-      setLastUpdatedAt(Date.now());
+      const nextMap = marketTickerStore.applyBatch(updates, replaceAll);
+      tickersMapRef.current = nextMap;
+
+      const now = Date.now();
+      if (replaceAll || lastReactStateFlush === 0 || now - lastReactStateFlush >= 650) {
+        lastReactStateFlush = now;
+        setTickersMap(nextMap);
+        setLastUpdatedAt(now);
+      }
     }, STREAM_TIMING.TICKER_BATCH_MS);
 
     return () => clearInterval(batchInterval);
@@ -690,6 +691,27 @@ export function MarketStreamProvider({ children }) {
 
   const tickersList = useMemo(() => Object.values(tickersMap), [tickersMap]);
 
+  const metaValue = useMemo(
+    () => ({
+      availableCoins,
+      connectionState,
+      activeProvider,
+      measuredLatencyMs,
+      fetchCandles,
+      fetchAnalysis,
+      subscribeKline,
+    }),
+    [
+      availableCoins,
+      connectionState,
+      activeProvider,
+      measuredLatencyMs,
+      fetchCandles,
+      fetchAnalysis,
+      subscribeKline,
+    ]
+  );
+
   const contextValue = useMemo(
     () => ({
       availableCoins,
@@ -718,10 +740,20 @@ export function MarketStreamProvider({ children }) {
   );
 
   return (
-    <MarketStreamContext.Provider value={contextValue}>
-      {children}
-    </MarketStreamContext.Provider>
+    <MarketStreamMetaContext.Provider value={metaValue}>
+      <MarketStreamContext.Provider value={contextValue}>
+        {children}
+      </MarketStreamContext.Provider>
+    </MarketStreamMetaContext.Provider>
   );
+}
+
+export function useMarketStreamMeta() {
+  const ctx = useContext(MarketStreamMetaContext);
+  if (!ctx) {
+    throw new Error('useMarketStreamMeta must be used within a MarketStreamProvider');
+  }
+  return ctx;
 }
 
 export function useMarketStream() {

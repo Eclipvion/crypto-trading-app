@@ -1,56 +1,28 @@
-import React, { useMemo } from 'react';
+import React from 'react';
 import { Box, Typography, Tooltip, CircularProgress } from '@mui/material';
 import ShowChartIcon from '@mui/icons-material/ShowChart';
 import TrendingUpIcon from '@mui/icons-material/TrendingUp';
 import TrendingDownIcon from '@mui/icons-material/TrendingDown';
-import { useMarketStream } from '../../../context/MarketStreamContext';
+import { useMarketStreamMeta } from '../../../context/MarketStreamContext';
+import { useThrottledMacro } from '../../../services/marketTickerStore';
 import './MarketSummary.css';
 
 function MarketSummary() {
-  const { tickersList, connectionState } = useMarketStream();
+  const { connectionState } = useMarketStreamMeta();
+  const macro = useThrottledMacro();
 
-  const data = useMemo(() => {
-    if (!tickersList || tickersList.length === 0) {
-      return {
-        bullishPct: null,
-        advancers: 0,
-        decliners: 0,
-        total: 0,
-        hasData: false,
-      };
-    }
-
-    let advancers = 0;
-    let decliners = 0;
-    for (let i = 0; i < tickersList.length; i++) {
-      const pct = tickersList[i].priceChangePercent;
-      if (pct > 0) advancers++;
-      else if (pct < 0) decliners++;
-    }
-
-    const total = advancers + decliners;
-    const bullishPct = total > 0 ? Math.round((advancers / total) * 100) : 50;
-
-    return {
-      bullishPct,
-      advancers,
-      decliners,
-      total,
-      hasData: true,
-    };
-  }, [tickersList]);
-
+  const bullishPct = macro.advPct !== null ? macro.advPct : 50;
   const isConnecting = connectionState === 'CONNECTING' || connectionState === 'RECONNECTING';
 
   const getMarketMood = () => {
-    if (data.bullishPct > 53) {
+    if (bullishPct > 53) {
       return {
         label: 'BULLISH',
         color: 'var(--neon-green)',
         desc: 'Advancing USDT pairs outnumber declining pairs over the past 24h.',
       };
     }
-    if (data.bullishPct < 47) {
+    if (bullishPct < 47) {
       return {
         label: 'BEARISH',
         color: 'var(--neon-red)',
@@ -75,7 +47,7 @@ function MarketSummary() {
         </Typography>
       </Box>
 
-      {!data.hasData ? (
+      {!macro.hasData ? (
         <Box className="summary-loading">
           {isConnecting ? (
             <>
@@ -110,19 +82,19 @@ function MarketSummary() {
                   <Box
                     className="gauge-mask"
                     style={{
-                      left: `${data.bullishPct}%`,
+                      left: `${bullishPct}%`,
                     }}
                   />
                 </Box>
-                <Box className="gauge-needle" style={{ left: `${data.bullishPct}%` }} />
+                <Box className="gauge-needle" style={{ left: `${bullishPct}%` }} />
               </Box>
             </Tooltip>
             <Box className="gauge-labels">
               <span className="gauge-lbl-bear" style={{ color: 'var(--neon-red)' }}>
-                {100 - data.bullishPct}% Bearish
+                {100 - bullishPct}% Bearish
               </span>
               <span className="gauge-lbl-bull" style={{ color: 'var(--neon-green)' }}>
-                {data.bullishPct}% Bullish
+                {bullishPct}% Bullish
               </span>
             </Box>
           </Box>
@@ -131,7 +103,7 @@ function MarketSummary() {
             <Box className="metric-box advancers-box">
               <TrendingUpIcon className="metric-icon positive" />
               <Box className="metric-data">
-                <Typography className="metric-val">{data.advancers}</Typography>
+                <Typography className="metric-val">{macro.advancers}</Typography>
                 <Typography className="metric-lbl">Advancers</Typography>
               </Box>
             </Box>
@@ -139,7 +111,7 @@ function MarketSummary() {
             <Box className="metric-box decliners-box">
               <TrendingDownIcon className="metric-icon negative" />
               <Box className="metric-data">
-                <Typography className="metric-val">{data.decliners}</Typography>
+                <Typography className="metric-val">{macro.decliners}</Typography>
                 <Typography className="metric-lbl">Decliners</Typography>
               </Box>
             </Box>
@@ -150,4 +122,4 @@ function MarketSummary() {
   );
 }
 
-export default MarketSummary;
+export default React.memo(MarketSummary);

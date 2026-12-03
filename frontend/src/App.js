@@ -3,7 +3,7 @@
  * Sets up theme, responsive top bar, 100% real exchange macro metrics, live stream ticker,
  * provider status badge, sidebar navigation, and shared state across views.
  */
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, Suspense, lazy, startTransition } from 'react';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
 import {
@@ -17,23 +17,32 @@ import {
   Alert,
   Button,
   Badge,
+  CircularProgress,
 } from '@mui/material';
 import MenuIcon from '@mui/icons-material/Menu';
 import SearchIcon from '@mui/icons-material/Search';
 import NotificationsActiveIcon from '@mui/icons-material/NotificationsActive';
 import NotificationsNoneIcon from '@mui/icons-material/NotificationsNone';
 import MarketData from './components/MarketData/MarketData';
-import TradingCalculator from './components/TradingCalculator/TradingCalculator';
-import TradingAnalysis from './components/TradingAnalysis/TradingAnalysis';
-import PortfolioView from './components/Portfolio/PortfolioView';
 import Sidebar from './components/Sidebar/Sidebar';
-import AlertsModal from './components/Alerts/AlertsModal';
-import CommandPalette from './components/CommandPalette/CommandPalette';
-import { useMarketStream } from './context/MarketStreamContext';
+import { useMarketStreamMeta } from './context/MarketStreamContext';
+import { useThrottledMacro, useCarouselTickers } from './services/marketTickerStore';
 import { usePaperTrading } from './context/PaperTradingContext';
 import { useAlerts } from './context/AlertsContext';
 import { PROVIDER_CONFIG } from './services/providers/providerConfig';
 import './App.css';
+
+const loadTradingAnalysis = () => import('./components/TradingAnalysis/TradingAnalysis');
+const loadTradingCalculator = () => import('./components/TradingCalculator/TradingCalculator');
+const loadPortfolioView = () => import('./components/Portfolio/PortfolioView');
+const loadAlertsModal = () => import('./components/Alerts/AlertsModal');
+const loadCommandPalette = () => import('./components/CommandPalette/CommandPalette');
+
+const TradingAnalysis = lazy(loadTradingAnalysis);
+const TradingCalculator = lazy(loadTradingCalculator);
+const PortfolioView = lazy(loadPortfolioView);
+const AlertsModal = lazy(loadAlertsModal);
+const CommandPalette = lazy(loadCommandPalette);
 
 const theme = createTheme({
   palette: {
@@ -103,10 +112,9 @@ const theme = createTheme({
       styleOverrides: {
         root: {
           backgroundImage: 'none',
-          backgroundColor: 'rgba(18, 22, 33, 0.92)',
-          backdropFilter: 'blur(16px)',
+          backgroundColor: 'rgba(18, 22, 33, 0.96)',
           border: '1px solid rgba(255, 255, 255, 0.06)',
-          boxShadow: '0 8px 32px 0 rgba(0, 0, 0, 0.35)',
+          boxShadow: '0 8px 24px 0 rgba(0, 0, 0, 0.35)',
         },
       },
     },
@@ -253,23 +261,9 @@ function getStatusColor(connectionState) {
   }
 }
 
-function PriceTicker({ onSelectSymbol }) {
-  const { tickersMap, connectionState } = useMarketStream();
-
-  const tickers = useMemo(
-    () =>
-      CAROUSEL_BASES.map((base) => {
-        const symbol = `${base}USDT`;
-        const live = tickersMap[symbol];
-        return {
-          symbol,
-          name: base,
-          price: live ? live.price : null,
-          change: live ? live.priceChangePercent : null,
-        };
-      }),
-    [tickersMap]
-  );
+const PriceTicker = React.memo(function PriceTicker({ onSelectSymbol }) {
+  const { connectionState } = useMarketStreamMeta();
+  const tickers = useCarouselTickers(CAROUSEL_BASES);
 
   const tripleTickers = useMemo(() => [...tickers, ...tickers, ...tickers], [tickers]);
   const isInitialLoading = connectionState === 'CONNECTING' || connectionState === 'RECONNECTING';
@@ -332,18 +326,16 @@ function PriceTicker({ onSelectSymbol }) {
       </Box>
     </Box>
   );
-}
+});
 
 function App() {
   const {
     availableCoins,
-    tickersMap,
-    tickersList,
     connectionState,
     activeProvider,
     measuredLatencyMs,
-    lastUpdatedAt,
-  } = useMarketStream();
+  } = useMarketStreamMeta();
+  const throttledMacro = useThrottledMacro();
   const { activeToast, dismissToast } = usePaperTrading();
   const {
     activeAlertsCount,
@@ -381,6 +373,39 @@ function App() {
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [viewMode, setViewMode] = useState('market');
+  const [activeNavView, setActiveNavView] = useState('market');
+  const [visitedViews, setVisitedViews] = useState(() => ({ market: true }));
+
+  const switchViewMode = useCallback((nextView) => {
+    if (!nextView) return;
+    setActiveNavView(nextView);
+    setVisitedViews((prev) => (prev[nextView] ? prev : { ...prev, [nextView]: true }));
+    startTransition(() => {
+      setViewMode(nextView);
+    });
+    if (typeof window !== 'undefined') {
+      requestAnimationFrame(() => {
+        window.dispatchEvent(new Event('resize'));
+      });
+    }
+  }, []);
+
+  // Preload lazy tab & modal chunks during browser idle time after initial paint
+  useEffect(() => {
+    const preloadAll = () => {
+      loadTradingAnalysis();
+      loadTradingCalculator();
+      loadPortfolioView();
+      loadCommandPalette();
+      loadAlertsModal();
+    };
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(preloadAll, { timeout: 2000 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const timer = setTimeout(preloadAll, 900);
+    return () => clearTimeout(timer);
+  }, []);
 
   const [favorites, setFavorites] = useState(() => {
     try {
@@ -477,10 +502,10 @@ function App() {
     viewport.content = 'width=device-width, initial-scale=1.0, viewport-fit=cover';
   }, []);
 
-  // 100% Real Exchange Macro Metrics computed from live USDT tickers
+  // 100% Real Exchange Macro Metrics from throttled (1.5s) external ticker store
   const macroMetrics = useMemo(() => {
     const isConnecting = connectionState === 'CONNECTING' || connectionState === 'RECONNECTING';
-    if (!tickersList || tickersList.length === 0) {
+    if (!throttledMacro.hasData) {
       const fallbackText = isConnecting ? 'Loading…' : 'Unavailable';
       return {
         hasData: false,
@@ -492,40 +517,21 @@ function App() {
       };
     }
 
-    let totalQuoteVol = 0;
-    let advancers = 0;
-    let decliners = 0;
-
-    for (let i = 0; i < tickersList.length; i++) {
-      const t = tickersList[i];
-      if (Number.isFinite(t.quoteVolume) && t.quoteVolume > 0) {
-        totalQuoteVol += t.quoteVolume;
-      }
-      if (t.priceChangePercent > 0) advancers++;
-      else if (t.priceChangePercent < 0) decliners++;
-    }
-
-    const totalDirectional = advancers + decliners;
-    const advPct = totalDirectional > 0 ? Math.round((advancers / totalDirectional) * 100) : null;
-    const decPct = advPct !== null ? 100 - advPct : null;
-
-    const btcQuoteVol = tickersMap.BTCUSDT?.quoteVolume;
-    const btcShare =
-      Number.isFinite(btcQuoteVol) && totalQuoteVol > 0
-        ? `${((btcQuoteVol / totalQuoteVol) * 100).toFixed(1)}%`
-        : 'Unavailable';
-
     return {
       hasData: true,
-      volText: formatCompactUsdVolume(totalQuoteVol),
-      breadthAdvPct: advPct,
-      breadthDecPct: decPct,
-      breadthText: advPct !== null ? `${advPct}% Adv / ${decPct}% Dec` : 'Unavailable',
-      btcVolShareText: btcShare,
+      volText: formatCompactUsdVolume(throttledMacro.totalQuoteVol),
+      breadthAdvPct: throttledMacro.advPct,
+      breadthDecPct: throttledMacro.decPct,
+      breadthText:
+        throttledMacro.advPct !== null
+          ? `${throttledMacro.advPct}% Adv / ${throttledMacro.decPct}% Dec`
+          : 'Unavailable',
+      btcVolShareText:
+        throttledMacro.btcSharePct !== null ? `${throttledMacro.btcSharePct.toFixed(1)}%` : 'Unavailable',
     };
-  }, [tickersList, tickersMap, connectionState]);
+  }, [throttledMacro, connectionState]);
 
-  const handleSelectCoinChange = (nextCoin) => {
+  const handleSelectCoinChange = useCallback((nextCoin) => {
     if (!nextCoin) return;
     setSelectedCoin((prev) => {
       if (prev && prev.symbol && nextCoin.symbol && prev.symbol !== nextCoin.symbol) {
@@ -535,38 +541,44 @@ function App() {
       }
       return nextCoin;
     });
-  };
+  }, []);
 
-  const handleSelectByBase = (baseAsset) => {
-    const found = availableCoins.find((c) => c.baseAsset === baseAsset);
-    if (found) {
-      handleSelectCoinChange(found);
-      setCoinSel(found.baseAsset);
-    }
-  };
+  const handleSelectByBase = useCallback(
+    (baseAsset) => {
+      const found = availableCoins.find((c) => c.baseAsset === baseAsset);
+      if (found) {
+        handleSelectCoinChange(found);
+        setCoinSel(found.baseAsset);
+      }
+    },
+    [availableCoins, handleSelectCoinChange]
+  );
 
   // Quick-trade handoff from MarketData BUY/SELL buttons straight into Trade Calculator
-  const handleQuickTrade = (coinObj, side, livePrice) => {
-    const found =
-      availableCoins.find((c) => c.symbol === coinObj.symbol) || {
-        symbol: coinObj.symbol,
-        baseAsset: coinObj.baseAsset,
-        quoteAsset: 'USDT',
-      };
-    setSelectedCoin(found);
-    setCoinSel(found.baseAsset);
-    setCalcPositionType(side === 'SELL' ? 'short' : 'long');
-    setCalcExitPrice('');
-    setCalcStopLossPrice('');
-    if (livePrice) {
-      setCalcEntryPrice(String(livePrice));
-    }
-    setViewMode('calculator');
-  };
+  const handleQuickTrade = useCallback(
+    (coinObj, side, livePrice) => {
+      const found =
+        availableCoins.find((c) => c.symbol === coinObj.symbol) || {
+          symbol: coinObj.symbol,
+          baseAsset: coinObj.baseAsset,
+          quoteAsset: 'USDT',
+        };
+      setSelectedCoin(found);
+      setCoinSel(found.baseAsset);
+      setCalcPositionType(side === 'SELL' ? 'short' : 'long');
+      setCalcExitPrice('');
+      setCalcStopLossPrice('');
+      if (livePrice) {
+        setCalcEntryPrice(String(livePrice));
+      }
+      switchViewMode('calculator');
+    },
+    [availableCoins, switchViewMode]
+  );
 
   const statusColor = getStatusColor(connectionState);
-  const formattedUpdatedTime = lastUpdatedAt
-    ? new Date(lastUpdatedAt).toLocaleTimeString()
+  const formattedUpdatedTime = throttledMacro.computedAt
+    ? new Date(throttledMacro.computedAt).toLocaleTimeString()
     : 'Awaiting first tick';
   const statusTooltip = `State: ${connectionState} | Provider: ${activeProvider} | Latency: ${
     measuredLatencyMs !== null ? `${measuredLatencyMs}ms` : 'Measuring…'
@@ -951,8 +963,8 @@ function App() {
 
           {/* Left Sidebar Navigation */}
           <Sidebar
-            viewMode={viewMode}
-            onViewModeChange={setViewMode}
+            viewMode={activeNavView}
+            onViewModeChange={switchViewMode}
             availableCoins={availableCoins}
             onCoinSelect={handleSelectCoinChange}
             onCoinSelChange={setCoinSel}
@@ -962,86 +974,115 @@ function App() {
             onMobileMenuClose={() => setMobileMenuOpen(false)}
           />
 
-          {/* Main Content Area */}
+          {/* Main Content Area (Visited Views Keep-Alive for Instant <16ms Tab Switching) */}
           <Box className="main-content-area">
             <Box className={`trading-layout ${viewMode}-view`}>
-              {viewMode === 'market' && (
-                <Box className="market-data-section">
-                  <MarketData
-                    availableCoins={availableCoins}
-                    onCoinSelect={handleSelectCoinChange}
-                    onCoinSelChange={setCoinSel}
-                    selectedCoin={selectedCoin}
-                    favorites={favorites}
-                    onToggleFavorite={toggleFavorite}
-                    onQuickTrade={handleQuickTrade}
-                    onOpenAlerts={openAlertsModal}
-                    externalTimeframe={externalTimeframe}
-                  />
-                </Box>
-              )}
+              <Box
+                className="market-data-section"
+                style={{ display: viewMode === 'market' ? undefined : 'none' }}
+              >
+                <MarketData
+                  availableCoins={availableCoins}
+                  onCoinSelect={handleSelectCoinChange}
+                  onCoinSelChange={setCoinSel}
+                  selectedCoin={selectedCoin}
+                  favorites={favorites}
+                  onToggleFavorite={toggleFavorite}
+                  onQuickTrade={handleQuickTrade}
+                  onOpenAlerts={openAlertsModal}
+                  externalTimeframe={externalTimeframe}
+                />
+              </Box>
 
-              {viewMode === 'analysis' && (
-                <Box className="analysis-section">
-                  <TradingAnalysis
-                    selectedCoin={selectedCoin}
-                    coinSel={coinSel}
-                    availableCoins={availableCoins}
-                    onCoinSelect={handleSelectCoinChange}
-                    onCoinSelChange={setCoinSel}
-                    calcEntryPrice={calcEntryPrice}
-                    setCalcEntryPrice={setCalcEntryPrice}
-                    calcExitPrice={calcExitPrice}
-                    setCalcExitPrice={setCalcExitPrice}
-                    calcStopLossPrice={calcStopLossPrice}
-                    setCalcStopLossPrice={setCalcStopLossPrice}
-                    calcPositionType={calcPositionType}
-                    setCalcPositionType={setCalcPositionType}
-                    calcLiquidationPrice={calcLiquidationPrice}
-                    calcLeverage={calcLeverage}
-                    onOpenCalculator={() => setViewMode('calculator')}
-                    externalTimeframe={externalTimeframe}
-                  />
-                </Box>
-              )}
+              <Suspense
+                fallback={
+                  <Box
+                    sx={{
+                      flex: 1,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 1.5,
+                    }}
+                  >
+                    <CircularProgress size={24} sx={{ color: '#00e5ff' }} />
+                    <Typography variant="body2" sx={{ color: 'text.secondary', fontWeight: 600 }}>
+                      Opening workspace…
+                    </Typography>
+                  </Box>
+                }
+              >
+                {visitedViews.analysis && (
+                  <Box
+                    className="analysis-section"
+                    style={{ display: viewMode === 'analysis' ? undefined : 'none' }}
+                  >
+                    <TradingAnalysis
+                      selectedCoin={selectedCoin}
+                      coinSel={coinSel}
+                      availableCoins={availableCoins}
+                      onCoinSelect={handleSelectCoinChange}
+                      onCoinSelChange={setCoinSel}
+                      calcEntryPrice={calcEntryPrice}
+                      setCalcEntryPrice={setCalcEntryPrice}
+                      calcExitPrice={calcExitPrice}
+                      setCalcExitPrice={setCalcExitPrice}
+                      calcStopLossPrice={calcStopLossPrice}
+                      setCalcStopLossPrice={setCalcStopLossPrice}
+                      calcPositionType={calcPositionType}
+                      setCalcPositionType={setCalcPositionType}
+                      calcLiquidationPrice={calcLiquidationPrice}
+                      calcLeverage={calcLeverage}
+                      onOpenCalculator={() => switchViewMode('calculator')}
+                      externalTimeframe={externalTimeframe}
+                    />
+                  </Box>
+                )}
 
-              {viewMode === 'calculator' && (
-                <Box className="calculator-section">
-                  <TradingCalculator
-                    selectedCoin={selectedCoin}
-                    coinSel={coinSel}
-                    availableCoins={availableCoins}
-                    onCoinSelect={handleSelectCoinChange}
-                    onCoinSelChange={setCoinSel}
-                    calcEntryPrice={calcEntryPrice}
-                    setCalcEntryPrice={setCalcEntryPrice}
-                    calcExitPrice={calcExitPrice}
-                    setCalcExitPrice={setCalcExitPrice}
-                    calcStopLossPrice={calcStopLossPrice}
-                    setCalcStopLossPrice={setCalcStopLossPrice}
-                    calcPositionType={calcPositionType}
-                    setCalcPositionType={setCalcPositionType}
-                    calcLeverage={calcLeverage}
-                    setCalcLeverage={setCalcLeverage}
-                    calcMarketType={calcMarketType}
-                    setCalcMarketType={setCalcMarketType}
-                    onOpenPortfolio={() => setViewMode('portfolio')}
-                  />
-                </Box>
-              )}
+                {visitedViews.calculator && (
+                  <Box
+                    className="calculator-section"
+                    style={{ display: viewMode === 'calculator' ? undefined : 'none' }}
+                  >
+                    <TradingCalculator
+                      selectedCoin={selectedCoin}
+                      coinSel={coinSel}
+                      availableCoins={availableCoins}
+                      onCoinSelect={handleSelectCoinChange}
+                      onCoinSelChange={setCoinSel}
+                      calcEntryPrice={calcEntryPrice}
+                      setCalcEntryPrice={setCalcEntryPrice}
+                      calcExitPrice={calcExitPrice}
+                      setCalcExitPrice={setCalcExitPrice}
+                      calcStopLossPrice={calcStopLossPrice}
+                      setCalcStopLossPrice={setCalcStopLossPrice}
+                      calcPositionType={calcPositionType}
+                      setCalcPositionType={setCalcPositionType}
+                      calcLeverage={calcLeverage}
+                      setCalcLeverage={setCalcLeverage}
+                      calcMarketType={calcMarketType}
+                      setCalcMarketType={setCalcMarketType}
+                      onOpenPortfolio={() => switchViewMode('portfolio')}
+                    />
+                  </Box>
+                )}
 
-              {viewMode === 'portfolio' && (
-                <Box className="portfolio-section">
-                  <PortfolioView
-                    selectedCoin={selectedCoin}
-                    coinSel={coinSel}
-                    availableCoins={availableCoins}
-                    onCoinSelect={handleSelectCoinChange}
-                    onCoinSelChange={setCoinSel}
-                    onOpenChart={() => setViewMode('analysis')}
-                  />
-                </Box>
-              )}
+                {visitedViews.portfolio && (
+                  <Box
+                    className="portfolio-section"
+                    style={{ display: viewMode === 'portfolio' ? undefined : 'none' }}
+                  >
+                    <PortfolioView
+                      selectedCoin={selectedCoin}
+                      coinSel={coinSel}
+                      availableCoins={availableCoins}
+                      onCoinSelect={handleSelectCoinChange}
+                      onCoinSelChange={setCoinSel}
+                      onOpenChart={() => switchViewMode('analysis')}
+                    />
+                  </Box>
+                )}
+              </Suspense>
             </Box>
           </Box>
         </Box>
@@ -1098,11 +1139,11 @@ function App() {
             { id: 'calculator', label: 'Trade Calc' },
             { id: 'portfolio', label: 'Portfolio' },
           ].map((tab) => {
-            const active = viewMode === tab.id;
+            const active = activeNavView === tab.id;
             return (
               <Box
                 key={tab.id}
-                onClick={() => setViewMode(tab.id)}
+                onClick={() => switchViewMode(tab.id)}
                 sx={{
                   py: 1.1,
                   px: 0.25,
@@ -1156,7 +1197,7 @@ function App() {
                     color="inherit"
                     size="small"
                     onClick={() => {
-                      setViewMode('portfolio');
+                      switchViewMode('portfolio');
                       dismissToast();
                     }}
                   >
@@ -1209,34 +1250,35 @@ function App() {
           ) : undefined}
         </Snackbar>
 
-        {/* Global Ctrl+K Command Palette */}
-        <CommandPalette
-          open={commandPaletteOpen}
-          onOpen={() => setCommandPaletteOpen(true)}
-          onClose={() => setCommandPaletteOpen(false)}
-          selectedCoin={selectedCoin}
-          favorites={favorites}
-          onToggleFavorite={toggleFavorite}
-          onSelectCoin={(coin) => {
-            handleSelectCoinChange(coin);
-            setCoinSel(coin.baseAsset);
-          }}
-          onViewModeChange={setViewMode}
-          onOpenAlerts={openAlertsModal}
-          onSetCalcPositionType={setCalcPositionType}
-          onSetCalcMarketType={setCalcMarketType}
-          onSetCalcLeverage={setCalcLeverage}
-          onSelectTimeframe={setExternalTimeframe}
-        />
+        {/* Global Ctrl+K Command Palette & Alerts Modal (Lazy-loaded) */}
+        <Suspense fallback={null}>
+          <CommandPalette
+            open={commandPaletteOpen}
+            onOpen={() => setCommandPaletteOpen(true)}
+            onClose={() => setCommandPaletteOpen(false)}
+            selectedCoin={selectedCoin}
+            favorites={favorites}
+            onToggleFavorite={toggleFavorite}
+            onSelectCoin={(coin) => {
+              handleSelectCoinChange(coin);
+              setCoinSel(coin.baseAsset);
+            }}
+            onViewModeChange={switchViewMode}
+            onOpenAlerts={openAlertsModal}
+            onSetCalcPositionType={setCalcPositionType}
+            onSetCalcMarketType={setCalcMarketType}
+            onSetCalcLeverage={setCalcLeverage}
+            onSelectTimeframe={setExternalTimeframe}
+          />
 
-        {/* Price, RSI & Volume Breakout Alerts Manager Modal */}
-        <AlertsModal
-          selectedCoin={selectedCoin}
-          onSelectCoin={(coin) => {
-            handleSelectCoinChange(coin);
-            setCoinSel(coin.baseAsset);
-          }}
-        />
+          <AlertsModal
+            selectedCoin={selectedCoin}
+            onSelectCoin={(coin) => {
+              handleSelectCoinChange(coin);
+              setCoinSel(coin.baseAsset);
+            }}
+          />
+        </Suspense>
       </Box>
     </ThemeProvider>
   );

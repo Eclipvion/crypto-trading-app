@@ -1,11 +1,9 @@
-# ROADMAP.md — Eclipvion Trade (v2 Master Execution)
+# ROADMAP.md — Eclipvion Trade (v2 + Virtual Accounts & Gateway Execution)
 
 | Phase | Scope | Status |
 | :--- | :--- | :--- |
-| **Phase 0** | GSD Spec (`FINALIZED`), Pre-Implementation Audit Report & Dead-File Cleanup | Done |
-| **Phase 1 + B1** | Shared Verified `taEngine.js` + `exchangeFilters.js` + Backend Market Gateway (`ws` + REST failover) + Frontend `MarketStreamContext` + Real Data Across All Existing Views | Done |
-| **Phase 2A + 2B** | Pro Charting Workspace (13 Timeframes, 500+ Candles, Heikin-Ashi/Line/Area, Overlays, Synced RSI/MACD Sub-panes, Set-on-Chart, Multi-Chart Grid, PNG Export) | Done |
-| **Phase 3 + B2** | Market Intelligence (`U`/`u`/`lastUpdateId` Order Book Sync, Depth Chart, `@aggTrade` Large Trades, Public `fapi` Futures Dashboard) | Done |
-| **Phase 4 + B3** | Paper Trading Engine (`storage.js` IndexedDB <-> SQLite `node:sqlite`, 24/7 Limit/TP/SL/Liquidation/Fees, Active `WalletBalance`, `Portfolio` & Trade Journal) | Done |
-| **Phase 5 + B4 + 7** | Volume Treemap Heatmap, Top-100 Screener Worker, 5-TF Confluence Matrix, Closed-Tab VAPID Web Push Alerts, `Ctrl+K` Command Palette, Saved Templates & Shareable PNG Cards | Done |
-| **Phase 6 + B5** | Docker Nginx Single-Origin Reverse Proxy, Full Test Suite, Build & Live Endpoint Verification | Done |
+| **Phase 0–6 & B1–B5** | Core Real-Data Stream Hub, Verified TA Engine, Pro Charting, Order Book & Futures Intel, Paper Engine, Heatmap/Screener/Confluence, VAPID Alerts, Palette, Share Cards & Docker | Done |
+| **Phase P1** | Frontend Instant Tab Speed (`marketTickerStore` `useSyncExternalStore`, `startTransition` + Keep-Alive Lazy Views, Screener Windowing, GPU Blur Budget) | Done |
+| **Phase P2** | Custom Zero-Cost API Gateway (`apiGateway.js` Micro-Cache + Request Coalescing) & Multi-Core Load Balancing (`backend/cluster.js` + Nginx `least_conn`) | In Progress |
+| **Phase P3** | SQLite Virtual Accounts (`users`, `verification_codes`, `user_sessions`), Custom 6-Digit OTP Engine, Multi-User 24/7 Engine & Account Report API | Pending |
+| **Phase P4** | Frontend Virtual Account Auth UI (Sign Up / 6-Digit OTP / Login / Recovery) & 1-Click PDF/CSV/JSON Account Statement Report | Pending |
