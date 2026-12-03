@@ -961,7 +961,9 @@ function createAlertPushService(options = {}) {
     }
   }
 
-  if (upstreamManager && typeof upstreamManager.on === 'function') {
+  const passiveTickEvaluation = Boolean(options.passiveTickEvaluation);
+
+  if (!passiveTickEvaluation && upstreamManager && typeof upstreamManager.on === 'function') {
     upstreamManager.on('tickers', _onLiveTickers);
   }
 

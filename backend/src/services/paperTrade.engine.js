@@ -229,6 +229,7 @@ class PaperTradeEngine extends EventEmitter {
     upstreamManager = null,
     depthSyncService = null,
     symbolFilters = null,
+    passiveTickMatching = false,
   }) {
     super();
     if (!sqliteDb) {
@@ -239,6 +240,7 @@ class PaperTradeEngine extends EventEmitter {
     this.db = sqliteDb.db;
     this.upstreamManager = upstreamManager;
     this.depthSyncService = depthSyncService;
+    this.passiveTickMatching = Boolean(passiveTickMatching);
 
     this.livePrices = new Map(); // symbol -> { price, bestBid, bestAsk, updatedAt }
     this.symbolFiltersMap = new Map();
@@ -1473,6 +1475,8 @@ class PaperTradeEngine extends EventEmitter {
     for (const entry of entries) {
       this.livePrices.set(entry.symbol, entry);
     }
+
+    if (this.passiveTickMatching) return [];
 
     const activeRows = this.stmts.getActiveSymbols.all();
     if (activeRows.length === 0) return [];

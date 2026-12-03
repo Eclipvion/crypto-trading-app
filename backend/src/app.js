@@ -18,6 +18,7 @@ const { createPaperTradeEngine } = require('./services/paperTrade.engine');
 const { createScreenerService } = require('./services/screener.service');
 const { createAlertPushService } = require('./services/alertPush.service');
 const { createRateLimiter, createApiTokenAuth } = require('./middleware/security');
+const { createApiGateway } = require('./gateway/apiGateway');
 const { createClientHub } = require('./ws/clientHub');
 const { createMarketRouter } = require('./routes/market.routes');
 const { createIntelligenceRouter } = require('./routes/intelligence.routes');
@@ -54,6 +55,7 @@ function createApp(options = {}) {
       upstreamManager,
       depthSyncService,
       symbolFilters: options.symbolFilters,
+      passiveTickMatching: options.passiveTickMatching,
     });
   const screenerService =
     options.screenerService ||
@@ -74,6 +76,15 @@ function createApp(options = {}) {
       vapidSubject: options.vapidSubject,
       sendNotification: options.sendNotification,
       taThrottleMs: options.alertTaThrottleMs,
+      passiveTickEvaluation: options.passiveTickEvaluation,
+    });
+  const apiGateway =
+    options.apiGateway ||
+    createApiGateway({
+      enabled: options.gatewayCacheEnabled !== undefined ? options.gatewayCacheEnabled : true,
+      routeTtls: options.gatewayRouteTtls,
+      maxEntries: options.gatewayMaxEntries,
+      upstreamManager,
     });
 
   const app = express();
@@ -103,6 +114,7 @@ function createApp(options = {}) {
         options.requireApiToken !== undefined ? options.requireApiToken : env.REQUIRE_API_TOKEN,
     })
   );
+  app.use(apiGateway.middleware);
 
   // Expose core services on app.locals for downstream route extensions
   app.locals.upstreamManager = upstreamManager;
@@ -115,6 +127,9 @@ function createApp(options = {}) {
   app.locals.paperTradeEngine = paperTradeEngine;
   app.locals.screenerService = screenerService;
   app.locals.alertPushService = alertPushService;
+  app.locals.apiGateway = apiGateway;
+
+  app.use('/api/v1/gateway', apiGateway.createRouter());
 
   app.use(
     '/api/v1/portfolio',
@@ -192,6 +207,7 @@ function createServer(options = {}) {
   const ownsPaperEngine = !options.paperTradeEngine;
   const ownsScreenerService = !options.screenerService;
   const ownsAlertPushService = !options.alertPushService;
+  const ownsApiGateway = !options.apiGateway;
 
   const depthSyncService =
     options.depthSyncService || createDepthSyncService({ upstreamManager });
@@ -206,6 +222,7 @@ function createServer(options = {}) {
       upstreamManager,
       depthSyncService,
       symbolFilters: options.symbolFilters,
+      passiveTickMatching: options.passiveTickMatching,
     });
   const screenerService =
     options.screenerService ||
@@ -226,6 +243,15 @@ function createServer(options = {}) {
       vapidSubject: options.vapidSubject,
       sendNotification: options.sendNotification,
       taThrottleMs: options.alertTaThrottleMs,
+      passiveTickEvaluation: options.passiveTickEvaluation,
+    });
+  const apiGateway =
+    options.apiGateway ||
+    createApiGateway({
+      enabled: options.gatewayCacheEnabled !== undefined ? options.gatewayCacheEnabled : true,
+      routeTtls: options.gatewayRouteTtls,
+      maxEntries: options.gatewayMaxEntries,
+      upstreamManager,
     });
 
   const startUpstream =
@@ -245,6 +271,7 @@ function createServer(options = {}) {
     paperTradeEngine,
     screenerService,
     alertPushService,
+    apiGateway,
   });
 
   const server = http.createServer(app);
@@ -306,6 +333,9 @@ function createServer(options = {}) {
     if (ownsAlertPushService) {
       await alertPushService.shutdown();
     }
+    if (ownsApiGateway) {
+      apiGateway.shutdown();
+    }
     if (ownsScreenerService) {
       screenerService.shutdown();
     }
@@ -353,6 +383,7 @@ function createServer(options = {}) {
     paperTradeEngine,
     screenerService,
     alertPushService,
+    apiGateway,
     listen,
     close,
   };
