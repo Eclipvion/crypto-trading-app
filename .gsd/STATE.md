@@ -1,13 +1,11 @@
 # STATE.md — Session Memory (Resumable Feature-Wise Checkpoints)
 
 ## Current Position
-- **Completed:** Core v2 (`Phases 0–6 & B1–B5`), **Phase P1** (`140a557`), **Phase P2** (`a3d4843`), **Phase P3** (SQLite Virtual Accounts, 6-Digit OTP Verification, Multi-User 24/7 Engine & Account Report API)
-- **Next Resumable Phase:** **Phase P4** — Frontend Virtual Account Auth UI (`AuthContext.js`, `VirtualAccountModal.js`), Account Switcher Pill in `App.js` / `WalletBalance.js` / `PortfolioView.js`, and 1-Click Print-to-PDF / CSV / JSON Account Statement Report Exporter
-- **Remaining Phases:** `Phase P4` (Final Phase)
+- **Completed:** ALL PHASES DONE (`Phases 0–6 & B1–B5`, **Phase P1** `140a557`, **Phase P2** `a3d4843`, **Phase P3** `596b671`, **Phase P4**)
+- **Next Resumable Phase:** None — 100% of `PROJECT_PLAN.md` and `VIRTUAL_ACCOUNT_PLAN.md` is complete and verified (`$0` zero-investment architecture).
 
-## Phase P3 Checkpoint Summary
-- Upgraded `backend/src/db/sqlite.js` with `users`, `verification_codes`, `user_sessions`, and non-destructive `user_id` column migrations across `orders`, `positions`, `trades_journal`, `equity_snapshots`, `alerts`, and `push_subscriptions` while preserving `'default'` Guest mode.
-- Built zero-cost (`$0`) `backend/src/services/otpService.js` (6-digit OTP via `crypto.randomInt` + SHA-256 hash + 10m TTL + max 5 attempts + `in_app_instant` security preview + optional built-in `node:tls` personal Gmail/SMTP + `ECLV-XXXX-XXXX-XXXX` Master Recovery Key).
-- Built `backend/src/services/auth.service.js`, `backend/src/routes/auth.routes.js` (`/api/v1/auth/*`), and `backend/src/routes/account.routes.js` (`POST /api/v1/account/claim-guest-data` & `GET /api/v1/account/report?range=7d|30d|all&format=json|csv|html`).
-- Upgraded `paperTrade.engine.js`, `alertPush.service.js`, `portfolio.routes.js`, `alerts.routes.js`, `sync.routes.js`, and `clientHub.js` (`/ws` `op: 'auth'`) for strict multi-user isolation and 24/7 background TP/SL/limit fills.
-- Verified `25/25` backend tests passing (`backend/tests/virtualAccounts.test.js`).
+## Phase P4 Checkpoint Summary
+- Built `frontend/src/context/AuthContext.js` + `frontend/src/components/Auth/VirtualAccountModal.js` (Sign In, Create Virtual Account with `$1k–$100k+` custom starting USDT, 6-Digit OTP Verification with `$0` instant in-app security code + Master Recovery Key `ECLV-XXXX-XXXX-XXXX`, Password Reset via OTP or Recovery Key, and 1-click Import Guest Sandbox Trades).
+- Wired `x-session-token` across `providerConfig.js`, `storage.js` (`backendRequest`), `AlertsContext.js`, `App.js` (`/api/v1/sync/preferences`), and `backendProvider.js` (`/ws` `op: 'auth'`).
+- Added Virtual Account Switcher Pill in `App.js` top `AppBar`, `WalletBalance.js` sidebar widget, and `PortfolioView.js` top banner.
+- Built `frontend/src/utils/accountReportExporter.js` (`7D / 30D / ALL` filters + 1-click **PDF / Print Statement**, **Statement CSV**, and **JSON Backup**).

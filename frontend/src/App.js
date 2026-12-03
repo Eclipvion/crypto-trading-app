@@ -23,13 +23,16 @@ import MenuIcon from '@mui/icons-material/Menu';
 import SearchIcon from '@mui/icons-material/Search';
 import NotificationsActiveIcon from '@mui/icons-material/NotificationsActive';
 import NotificationsNoneIcon from '@mui/icons-material/NotificationsNone';
+import PersonOutlineIcon from '@mui/icons-material/PersonOutline';
+import VerifiedUserIcon from '@mui/icons-material/VerifiedUser';
 import MarketData from './components/MarketData/MarketData';
 import Sidebar from './components/Sidebar/Sidebar';
 import { useMarketStreamMeta } from './context/MarketStreamContext';
 import { useThrottledMacro, useCarouselTickers } from './services/marketTickerStore';
+import { useAuth } from './context/AuthContext';
 import { usePaperTrading } from './context/PaperTradingContext';
 import { useAlerts } from './context/AlertsContext';
-import { PROVIDER_CONFIG } from './services/providers/providerConfig';
+import { PROVIDER_CONFIG, buildBackendAuthHeaders } from './services/providers/providerConfig';
 import './App.css';
 
 const loadTradingAnalysis = () => import('./components/TradingAnalysis/TradingAnalysis');
@@ -37,12 +40,14 @@ const loadTradingCalculator = () => import('./components/TradingCalculator/Tradi
 const loadPortfolioView = () => import('./components/Portfolio/PortfolioView');
 const loadAlertsModal = () => import('./components/Alerts/AlertsModal');
 const loadCommandPalette = () => import('./components/CommandPalette/CommandPalette');
+const loadVirtualAccountModal = () => import('./components/Auth/VirtualAccountModal');
 
 const TradingAnalysis = lazy(loadTradingAnalysis);
 const TradingCalculator = lazy(loadTradingCalculator);
 const PortfolioView = lazy(loadPortfolioView);
 const AlertsModal = lazy(loadAlertsModal);
 const CommandPalette = lazy(loadCommandPalette);
+const VirtualAccountModal = lazy(loadVirtualAccountModal);
 
 const theme = createTheme({
   palette: {
@@ -336,6 +341,7 @@ function App() {
     measuredLatencyMs,
   } = useMarketStreamMeta();
   const throttledMacro = useThrottledMacro();
+  const { user: authUser, isAuthenticated, openAuthModal } = useAuth();
   const { activeToast, dismissToast } = usePaperTrading();
   const {
     activeAlertsCount,
@@ -398,6 +404,7 @@ function App() {
       loadPortfolioView();
       loadCommandPalette();
       loadAlertsModal();
+      loadVirtualAccountModal();
     };
     if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
       const id = window.requestIdleCallback(preloadAll, { timeout: 2000 });
@@ -432,7 +439,10 @@ function App() {
       if (activeProvider && String(activeProvider).toUpperCase().startsWith('BACKEND')) {
         fetch(`${PROVIDER_CONFIG.backend.httpBase}/api/v1/sync/preferences/favorites`, {
           method: 'PUT',
-          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          headers: buildBackendAuthHeaders({
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          }),
           body: JSON.stringify({ value: next }),
         }).catch(() => {});
       }
@@ -447,7 +457,7 @@ function App() {
     }
     let cancelled = false;
     fetch(`${PROVIDER_CONFIG.backend.httpBase}/api/v1/sync/preferences`, {
-      headers: { Accept: 'application/json' },
+      headers: buildBackendAuthHeaders({ Accept: 'application/json' }),
     })
       .then((res) => (res.ok ? res.json() : null))
       .then((json) => {
@@ -839,6 +849,51 @@ function App() {
                   )}
                 </Badge>
               </IconButton>
+            </Tooltip>
+
+            {/* Virtual Paper Trading Account Switcher Pill */}
+            <Tooltip
+              title={
+                isAuthenticated
+                  ? `Virtual Account @${authUser?.username} (Verified Local SQLite) — click for Profile & Statement Report`
+                  : 'Sign In or Create Free Virtual Paper Trading Account (6-Digit OTP + Local DB)'
+              }
+              arrow
+            >
+              <Button
+                size="small"
+                variant="outlined"
+                onClick={() => openAuthModal(isAuthenticated ? 'profile' : 'login')}
+                startIcon={
+                  isAuthenticated ? (
+                    <VerifiedUserIcon sx={{ fontSize: '15px !important', color: '#00e676' }} />
+                  ) : (
+                    <PersonOutlineIcon sx={{ fontSize: '16px !important', color: '#00e5ff' }} />
+                  )
+                }
+                sx={{
+                  py: 0.35,
+                  px: { xs: 1, sm: 1.3 },
+                  minWidth: 0,
+                  borderRadius: '99px',
+                  fontSize: '0.73rem',
+                  fontWeight: 700,
+                  borderColor: isAuthenticated
+                    ? 'rgba(0, 230, 118, 0.38)'
+                    : 'rgba(0, 229, 255, 0.28)',
+                  bgcolor: isAuthenticated
+                    ? 'rgba(0, 230, 118, 0.08)'
+                    : 'rgba(0, 229, 255, 0.05)',
+                  color: isAuthenticated ? '#00e676' : '#f8fafc',
+                }}
+              >
+                <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
+                  {isAuthenticated ? `@${authUser?.username}` : 'Virtual Account'}
+                </Box>
+                <Box component="span" sx={{ display: { xs: 'inline', sm: 'none' } }}>
+                  {isAuthenticated ? `@${String(authUser?.username || '').slice(0, 8)}` : 'Account'}
+                </Box>
+              </Button>
             </Tooltip>
 
             {/* Live Provider Status Pill with Tooltip */}
@@ -1278,6 +1333,8 @@ function App() {
               setCoinSel(coin.baseAsset);
             }}
           />
+
+          <VirtualAccountModal />
         </Suspense>
       </Box>
     </ThemeProvider>

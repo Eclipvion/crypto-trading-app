@@ -27,6 +27,7 @@ cd ..
 cd backend
 npm start
 ```
+*(High-speed Multi-Core Load-Balanced Cluster mode chalane ke liye: `npm run start:cluster`)*
 Output: `[Eclipvion Market Gateway] HTTP & WS (/ws) listening on port 5000`
 
 **Terminal 2 — Frontend (port 3000)**
@@ -61,7 +62,13 @@ npm run build
 node --test backend/tests/*.test.js
 npm --prefix frontend run build
 ```
-Expected: `22/22 pass`, `Compiled successfully`.
+Expected: `25/25 pass`, `Compiled successfully`.
+
+## 6B. Virtual Account, 6-Digit OTP & Statement Report ($0 Local SQLite)
+1. Top-right **`Virtual Account`** button (ya `Portfolio -> + Create Virtual Account`) pe click karein.
+2. Username, Email, Password, aur Starting Virtual Balance (`$1,000` se `$100,000+`) select karein.
+3. **6-Digit Security OTP** modal me foran show hoga (aur backend console me bhi) — `Auto-Fill Code` click kar ke verify karein aur apni **Master Recovery Key (`ECLV-XXXX-XXXX-XXXX`)** save kar lein.
+4. Aapka सारा data (`backend/data/eclipvion.db`) local SQLite me permanent save rehta hai, aur `Portfolio -> PDF / Print Statement` ya `Statement CSV` se kisi bhi waqt report download kar sakte hain.
 
 ## 7. Health Check (backend chal raha hai ya nahi)
 ```powershell

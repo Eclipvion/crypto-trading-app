@@ -12,7 +12,7 @@
  *      - Routes all operations to /api/v1/portfolio/* and /api/v1/sync/import-local when Tier-0
  *        Backend Gateway is online.
  */
-import { PROVIDER_CONFIG } from './providers/providerConfig';
+import { PROVIDER_CONFIG, buildBackendAuthHeaders } from './providers/providerConfig';
 import {
   roundPrice,
   roundQuantity,
@@ -1364,10 +1364,10 @@ async function backendRequest(path, { method = 'GET', body = undefined, timeoutM
     const res = await fetch(url, {
       method,
       signal: controller.signal,
-      headers: {
+      headers: buildBackendAuthHeaders({
         Accept: 'application/json',
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-      },
+      }),
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
 

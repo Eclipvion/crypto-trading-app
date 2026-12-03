@@ -4,7 +4,11 @@
  * when available, normalizing exchangeInfo, tickers, klines, and live events.
  */
 import coinCategories from '../../data/coinCategories.json';
-import { PROVIDER_CONFIG, fetchJsonWithMetrics } from './providerConfig';
+import {
+  PROVIDER_CONFIG,
+  fetchJsonWithMetrics,
+  getConfiguredSessionToken,
+} from './providerConfig';
 
 function normalizeSymbolObj(item) {
   if (!item || !item.symbol) return null;
@@ -164,6 +168,15 @@ export const backendAdapter = {
 
   isStreamConnected() {
     return Boolean(activeBackendSender && activeBackendSender.isOpen());
+  },
+
+  authenticateSession(sessionToken = '') {
+    if (activeBackendSender && activeBackendSender.isOpen()) {
+      activeBackendSender.sendJson({
+        op: 'auth',
+        sessionToken: sessionToken || '',
+      });
+    }
   },
 
   subscribeChannel(channel, callback) {
@@ -339,6 +352,10 @@ export const backendAdapter = {
     activeBackendSender = senderEntry;
 
     ws.onopen = () => {
+      const sessionToken = getConfiguredSessionToken();
+      if (sessionToken) {
+        sendJson({ op: 'auth', sessionToken });
+      }
       const channels = [
         'tickers:all',
         'status:provider',

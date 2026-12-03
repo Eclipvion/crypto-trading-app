@@ -4,6 +4,7 @@ import TrendingUpIcon from '@mui/icons-material/TrendingUp';
 import TrendingDownIcon from '@mui/icons-material/TrendingDown';
 import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet';
 import { usePaperTrading } from '../../../context/PaperTradingContext';
+import { useAuth } from '../../../context/AuthContext';
 import './WalletBalance.css';
 
 function buildSparklineGeometry(equityCurve, initialBalance) {
@@ -49,6 +50,7 @@ function buildSparklineGeometry(equityCurve, initialBalance) {
 
 function WalletBalance({ onOpenPortfolio, isActive = false }) {
   const { wallet, openPositions, equityCurve } = usePaperTrading();
+  const { user, isAuthenticated, openAuthModal } = useAuth();
 
   const totalEquity = Number(wallet?.totalEquityUsdt ?? 10000);
   const available = Number(wallet?.availableBalanceUsdt ?? 10000);
@@ -90,8 +92,20 @@ function WalletBalance({ onOpenPortfolio, isActive = false }) {
               PAPER EQUITY
             </Typography>
           </Box>
-          <Box component="span" className="wallet-sim-pill">
-            SIMULATOR
+          <Box
+            component="span"
+            className="wallet-sim-pill"
+            onClick={(e) => {
+              e.stopPropagation();
+              openAuthModal(isAuthenticated ? 'profile' : 'login');
+            }}
+            sx={{
+              cursor: 'pointer',
+              color: isAuthenticated ? '#00e676 !important' : undefined,
+              borderColor: isAuthenticated ? 'rgba(0, 230, 118, 0.35) !important' : undefined,
+            }}
+          >
+            {isAuthenticated ? `@${user?.username}` : 'SIGN IN / SIM'}
           </Box>
         </Box>
 

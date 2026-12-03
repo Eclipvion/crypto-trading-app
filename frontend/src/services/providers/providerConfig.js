@@ -28,6 +28,8 @@ function resolveBackendEndpoints() {
   return { httpBase, wsBase };
 }
 
+export const USER_SESSION_STORAGE_KEY = 'eclipvion_user_session_v1';
+
 export function getConfiguredApiToken() {
   if (process.env.REACT_APP_API_TOKEN) {
     return process.env.REACT_APP_API_TOKEN.trim();
@@ -42,13 +44,28 @@ export function getConfiguredApiToken() {
   return '';
 }
 
+export function getConfiguredSessionToken() {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      return (localStorage.getItem(USER_SESSION_STORAGE_KEY) || '').trim();
+    }
+  } catch (_e) {
+    // ignore storage access issues
+  }
+  return '';
+}
+
 export function buildBackendAuthHeaders(extraHeaders = {}) {
   const token = getConfiguredApiToken();
-  if (!token) return { ...extraHeaders };
-  return {
-    ...extraHeaders,
-    Authorization: `Bearer ${token}`,
-  };
+  const sessionToken = getConfiguredSessionToken();
+  const headers = { ...extraHeaders };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  if (sessionToken) {
+    headers['x-session-token'] = sessionToken;
+  }
+  return headers;
 }
 
 const resolvedBackend = resolveBackendEndpoints();

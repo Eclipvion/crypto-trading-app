@@ -264,8 +264,19 @@ export function PaperTradingProvider({ children }) {
     }
 
     syncActiveDriver();
+
+    const handleAuthChanged = () => {
+      syncActiveDriver();
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('eclipvion:auth-changed', handleAuthChanged);
+    }
+
     return () => {
       cancelled = true;
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('eclipvion:auth-changed', handleAuthChanged);
+      }
     };
   }, [isBackendProviderActive, checkLocalSyncCandidate]);
 

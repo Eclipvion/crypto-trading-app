@@ -34,9 +34,13 @@ import EditIcon from '@mui/icons-material/Edit';
 import CheckIcon from '@mui/icons-material/Check';
 import CloseIcon from '@mui/icons-material/Close';
 import DownloadIcon from '@mui/icons-material/Download';
+import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
+import VerifiedUserIcon from '@mui/icons-material/VerifiedUser';
+import PersonAddAlt1Icon from '@mui/icons-material/PersonAddAlt1';
 import ShowChartIcon from '@mui/icons-material/ShowChart';
 import ImageIcon from '@mui/icons-material/Image';
 import { useMarketStream } from '../../context/MarketStreamContext';
+import { useAuth } from '../../context/AuthContext';
 import { usePaperTrading } from '../../context/PaperTradingContext';
 import {
   roundPrice,
@@ -46,6 +50,7 @@ import {
 } from '../../utils/exchangeFilters';
 import { DEFAULT_FEES } from '../../services/storage';
 import { exportTradeCardPng } from '../../utils/shareCardExporter';
+import { exportAccountReport } from '../../utils/accountReportExporter';
 import './PortfolioView.css';
 
 function formatUsd(val, decimals = 2) {
@@ -380,6 +385,8 @@ function PortfolioView({
   onOpenChart,
 }) {
   const { tickersMap, availableCoins: streamCoins, activeProvider } = useMarketStream();
+  const { user: authUser, isAuthenticated, openAuthModal } = useAuth();
+  const [reportRange, setReportRange] = useState('all');
   const {
     storageMode,
     isSyncing,
@@ -1062,6 +1069,36 @@ function PortfolioView({
                 : 'Sync Local → Server'}
             </Button>
           )}
+
+          <Button
+            size="small"
+            variant={isAuthenticated ? 'outlined' : 'contained'}
+            startIcon={
+              isAuthenticated ? (
+                <VerifiedUserIcon sx={{ fontSize: 15, color: '#00e676' }} />
+              ) : (
+                <PersonAddAlt1Icon sx={{ fontSize: 15 }} />
+              )
+            }
+            onClick={() => openAuthModal(isAuthenticated ? 'profile' : 'register')}
+            sx={{
+              py: 0.35,
+              px: 1.35,
+              fontSize: '0.72rem',
+              borderRadius: '99px',
+              ...(isAuthenticated
+                ? {
+                    borderColor: 'rgba(0, 230, 118, 0.4)',
+                    bgcolor: 'rgba(0, 230, 118, 0.08)',
+                    color: '#00e676',
+                  }
+                : {}),
+            }}
+          >
+            {isAuthenticated
+              ? `@${authUser?.username} • Verified Account`
+              : '+ Create Virtual Account'}
+          </Button>
         </Box>
 
         {/* Wallet Controls: Reset, Top Up, Fee Settings */}
@@ -2477,15 +2514,79 @@ function PortfolioView({
             </Typography>
           </Box>
 
-          <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+            {[
+              { id: '7d', label: '7D' },
+              { id: '30d', label: '30D' },
+              { id: 'all', label: 'ALL' },
+            ].map((r) => (
+              <Chip
+                key={r.id}
+                size="small"
+                clickable
+                label={r.label}
+                onClick={() => setReportRange(r.id)}
+                sx={{
+                  height: 24,
+                  fontSize: '0.68rem',
+                  fontWeight: 800,
+                  borderColor:
+                    reportRange === r.id ? '#00e5ff' : 'rgba(255,255,255,0.12)',
+                  color: reportRange === r.id ? '#00e5ff' : 'text.secondary',
+                }}
+              />
+            ))}
+            <Button
+              size="small"
+              variant="contained"
+              startIcon={<PictureAsPdfIcon sx={{ fontSize: 15 }} />}
+              onClick={() =>
+                exportAccountReport({
+                  format: 'pdf',
+                  range: reportRange,
+                  storageMode,
+                  fallbackContext: {
+                    user: authUser,
+                    wallet,
+                    openPositions,
+                    openOrders,
+                    trades,
+                    equityCurve,
+                    stats,
+                  },
+                })
+              }
+              sx={{ fontSize: '0.74rem' }}
+            >
+              PDF / Print Statement
+            </Button>
             <Button
               size="small"
               variant="outlined"
               startIcon={<DownloadIcon sx={{ fontSize: 15 }} />}
-              onClick={handleExportCsv}
+              onClick={() => {
+                if (journalTab === 1) {
+                  handleExportCsv();
+                  return;
+                }
+                exportAccountReport({
+                  format: 'csv',
+                  range: reportRange,
+                  storageMode,
+                  fallbackContext: {
+                    user: authUser,
+                    wallet,
+                    openPositions,
+                    openOrders,
+                    trades,
+                    equityCurve,
+                    stats,
+                  },
+                });
+              }}
               sx={{ fontSize: '0.74rem' }}
             >
-              Export CSV
+              {journalTab === 1 ? 'Orders CSV' : 'Statement CSV'}
             </Button>
             <Button
               size="small"

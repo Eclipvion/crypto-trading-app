@@ -20,7 +20,7 @@ import React, {
   useCallback,
 } from 'react';
 import { useMarketStream } from './MarketStreamContext';
-import { PROVIDER_CONFIG } from '../services/providers/providerConfig';
+import { PROVIDER_CONFIG, buildBackendAuthHeaders } from '../services/providers/providerConfig';
 import { backendAdapter } from '../services/providers/backendProvider';
 import { getCachedScreenerIndicator } from '../services/screenerClient';
 
@@ -223,10 +223,10 @@ async function alertsBackendFetch(path, { method = 'GET', body } = {}) {
     const res = await fetch(`${PROVIDER_CONFIG.backend.httpBase}${path}`, {
       method,
       signal: controller.signal,
-      headers: {
+      headers: buildBackendAuthHeaders({
         Accept: 'application/json',
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-      },
+      }),
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
     const json = await res.json().catch(() => null);
@@ -423,6 +423,13 @@ export function AlertsProvider({ children }) {
 
     hydrateBackendAlerts();
 
+    const handleAuthChanged = () => {
+      hydrateBackendAlerts();
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('eclipvion:auth-changed', handleAuthChanged);
+    }
+
     const unsubWs = backendAdapter.subscribeChannel('alerts:events', (msg) => {
       if (cancelled) return;
       const evtType = msg?.type || msg?.event || '';
@@ -462,6 +469,9 @@ export function AlertsProvider({ children }) {
 
     return () => {
       cancelled = true;
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('eclipvion:auth-changed', handleAuthChanged);
+      }
       unsubWs();
     };
   }, [isBackendProvider, fireTriggerEffects]);
