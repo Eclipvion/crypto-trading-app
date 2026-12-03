@@ -460,7 +460,7 @@ function VirtualAccountModal() {
                   pushToast({
                     severity: 'info',
                     type: 'AUTH_LOGOUT',
-                    message: 'Signed out — switched back to Guest Paper Sandbox',
+                    message: 'Signed out — Paper Trading balance locked at $0.00 until Sign In',
                   });
                   closeAuthModal();
                 }}

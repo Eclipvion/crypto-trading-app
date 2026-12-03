@@ -7,19 +7,27 @@ function resolveBackendEndpoints() {
   const rawEnv = (process.env.REACT_APP_BACKEND_URL || '').trim();
   const isSameOrigin = rawEnv === 'same-origin' || rawEnv === '/';
 
+  const browserHost =
+    typeof window !== 'undefined' && window.location?.hostname
+      ? window.location.hostname
+      : 'localhost';
+  const isHttpsPage =
+    typeof window !== 'undefined' && window.location?.protocol === 'https:';
+  const defaultHttpBase = `${isHttpsPage ? 'https' : 'http'}://${browserHost}:5000`;
+
   const httpBase = isSameOrigin
     ? ''
-    : (rawEnv || 'http://localhost:5000').replace(/\/+$/, '');
+    : (rawEnv || defaultHttpBase).replace(/\/+$/, '');
 
   let wsBase;
   if (process.env.REACT_APP_BACKEND_WS_URL) {
     wsBase = process.env.REACT_APP_BACKEND_WS_URL.trim();
   } else if (isSameOrigin) {
     if (typeof window !== 'undefined' && window.location?.host) {
-      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const proto = isHttpsPage ? 'wss:' : 'ws:';
       wsBase = `${proto}//${window.location.host}/ws`;
     } else {
-      wsBase = 'ws://localhost:5000/ws';
+      wsBase = `ws://${browserHost}:5000/ws`;
     }
   } else {
     wsBase = `${httpBase.replace(/^http/i, 'ws')}/ws`;

@@ -80,13 +80,13 @@ curl http://127.0.0.1:5000/api/v1/health
 | Variable | Default | Matlab |
 | :--- | :--- | :--- |
 | `PORT` | 5000 | backend port |
-| `HOST` | 127.0.0.1 | `0.0.0.0` sirf Docker/LAN pe, saath `API_TOKEN` lagayein |
+| `HOST` | `0.0.0.0` | Localhost + Wi-Fi/LAN Network IP (`http://192.168.x.x:5000`) dono pe sunta hai |
 | `API_TOKEN` | (empty) | set karein to portfolio/alerts/sync/WS protected |
 | `CORS_ORIGIN` | * (dev) | allowed frontend URL |
 | `RATE_LIMIT_MAX_PER_MIN` | 600 | per-IP limit |
 | `WS_MAX_CLIENTS` | 100 | WebSocket cap |
 
-Frontend (`frontend/.env`, optional): `REACT_APP_BACKEND_URL`, `REACT_APP_API_TOKEN`.
+Frontend (`frontend/.env.development`): `HOST=0.0.0.0` set hai — `npm start` chalate hi console me **On Your Network: `http://192.168.x.x:3000`** show hoga, aur Wi-Fi ke kisi bhi mobile/laptop se open karne par backend `http://192.168.x.x:5000` khud connect ho jayega. *(Agar mobile pe open na ho to Windows Defender Firewall me Node.js Private Network allow kar dein.)*
 
 ## 9. Common Problems
 | Masla | Hal |

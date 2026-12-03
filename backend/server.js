@@ -1,21 +1,24 @@
 const env = require('./src/config/env');
+const { getLanAddresses } = require('./src/config/networkInfo');
 const { createApp, createServer } = require('./src/app');
 
 if (require.main === module) {
   const gateway = createServer({ startUpstream: true });
 
-  if (env.HOST === '0.0.0.0' && !env.API_TOKEN) {
-    console.warn(
-      '[Eclipvion Market Gateway] WARNING: Binding to 0.0.0.0 without API_TOKEN configured. Set API_TOKEN when exposing outside localhost.'
-    );
-  }
-
   gateway
     .listen(env.PORT, env.HOST)
     .then(({ port }) => {
-      console.log(
-        `[Eclipvion Market Gateway] HTTP & WS (/ws) listening on ${env.HOST}:${port}`
-      );
+      const lanList = getLanAddresses();
+      console.log(`\n[Eclipvion Market Gateway] Ready on ${env.HOST}:${port}`);
+      console.log(`  ➜ Local API & WS:    http://localhost:${port}  (ws://localhost:${port}/ws)`);
+      if (lanList.length > 0) {
+        for (const item of lanList) {
+          console.log(
+            `  ➜ Network (${item.name}): http://${item.address}:${port}  |  Frontend LAN: http://${item.address}:3000`
+          );
+        }
+      }
+      console.log('');
     })
     .catch((err) => {
       console.error('[Eclipvion Market Gateway] Failed to start server:', err);

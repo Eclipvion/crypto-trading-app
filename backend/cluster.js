@@ -1,6 +1,7 @@
 const cluster = require('node:cluster');
 const os = require('node:os');
 const env = require('./src/config/env');
+const { getLanAddresses } = require('./src/config/networkInfo');
 const { CandleCache } = require('./src/services/candleCache');
 const { createUpstreamManager } = require('./src/services/upstreamManager');
 const { createSqliteDb } = require('./src/db/sqlite');
@@ -368,9 +369,16 @@ async function startClusterPrimary() {
     });
   };
 
+  const lanList = getLanAddresses();
   console.log(
-    `[Eclipvion Cluster Primary] PID ${process.pid} launching 1 shared Exchange Stream + ${workerCount} load-balanced API workers on ${env.HOST}:${env.PORT}...`
+    `\n[Eclipvion Cluster Primary] PID ${process.pid} launching 1 shared Exchange Stream + ${workerCount} load-balanced API workers on ${env.HOST}:${env.PORT}...`
   );
+  console.log(`  ➜ Local API & WS:    http://localhost:${env.PORT}`);
+  for (const item of lanList) {
+    console.log(
+      `  ➜ Network (${item.name}): http://${item.address}:${env.PORT}  |  Frontend LAN: http://${item.address}:3000`
+    );
+  }
 
   for (let i = 0; i < workerCount; i += 1) {
     const worker = cluster.fork();

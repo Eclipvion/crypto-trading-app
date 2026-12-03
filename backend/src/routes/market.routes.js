@@ -1,5 +1,6 @@
 const express = require('express');
 const { isSupportedInterval, normalizeInterval } = require('../providers/providerUtils');
+const { getLanAddresses } = require('../config/networkInfo');
 
 function createMarketRouter({ upstreamManager, taWorkerService, alertPushService = null }) {
   const router = express.Router();
@@ -12,6 +13,7 @@ function createMarketRouter({ upstreamManager, taWorkerService, alertPushService
         : null;
     res.json({
       ...upstreamManager.getHealth(),
+      lanAddresses: getLanAddresses().map((x) => x.address),
       vapidPublicKey: pushStatus ? pushStatus.vapidPublicKey : null,
       pushEnabled: pushStatus ? Boolean(pushStatus.pushEnabled) : false,
     });

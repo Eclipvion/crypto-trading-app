@@ -984,8 +984,108 @@ function PortfolioView({
   const totalReturnPct =
     wallet?.initialBalanceUsdt > 0 ? (totalReturnUsdt / wallet.initialBalanceUsdt) * 100 : 0;
 
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setActiveControlPanel(null);
+    }
+  }, [isAuthenticated]);
+
   return (
     <Box className="portfolio-workspace">
+      {/* ── 0. POSTER BANNER: TRADE WITH ECLIP — PAPER TRADING ── */}
+      <Box
+        className="portfolio-glass-card"
+        sx={{
+          p: { xs: 2, sm: 2.5 },
+          background: isAuthenticated
+            ? 'linear-gradient(135deg, rgba(0, 229, 255, 0.09) 0%, rgba(0, 230, 118, 0.07) 100%)'
+            : 'linear-gradient(135deg, rgba(0, 229, 255, 0.14) 0%, rgba(18, 22, 33, 0.98) 65%, rgba(255, 171, 0, 0.10) 100%)',
+          border: isAuthenticated
+            ? '1px solid rgba(0, 230, 118, 0.30)'
+            : '1px solid rgba(0, 229, 255, 0.38)',
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 2,
+        }}
+      >
+        <Box sx={{ flex: '1 1 320px' }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 0.6 }}>
+            <Typography
+              sx={{
+                fontFamily: "'Space Grotesk', sans-serif",
+                fontWeight: 900,
+                fontSize: { xs: '1.15rem', sm: '1.38rem' },
+                letterSpacing: '0.8px',
+                background: 'linear-gradient(90deg, #00e5ff 0%, #00e676 100%)',
+                WebkitBackgroundClip: 'text',
+                WebkitTextFillColor: 'transparent',
+              }}
+            >
+              Trade With Eclip — Paper Trading
+            </Typography>
+            <Chip
+              size="small"
+              label={
+                isAuthenticated
+                  ? `ACTIVE • @${authUser?.username}`
+                  : 'INITIAL BALANCE: $0.00 (LOCKED)'
+              }
+              sx={{
+                height: 22,
+                fontSize: '0.66rem',
+                fontWeight: 800,
+                color: isAuthenticated ? '#00e676' : '#ffab00',
+                bgcolor: isAuthenticated ? 'rgba(0,230,118,0.14)' : 'rgba(255,171,0,0.14)',
+                borderColor: isAuthenticated ? 'rgba(0,230,118,0.38)' : 'rgba(255,171,0,0.4)',
+              }}
+            />
+          </Box>
+          <Typography variant="body2" sx={{ color: 'text.secondary', fontSize: '0.85rem' }}>
+            {isAuthenticated
+              ? `Welcome back, ${
+                  authUser?.displayName || authUser?.username
+                }! Your personal SQLite Virtual Account is live — Spot/Futures order execution, 24/7 TP/SL triggers, wallet controls, and PDF/CSV statements are active.`
+              : 'Your virtual balance stays $0.00 until you create or sign in to your free Virtual Account (6-Digit OTP verification + permanent local SQLite storage). Sign up to unlock your virtual USDT balance, live Spot & Futures execution, and downloadable statements!'}
+          </Typography>
+        </Box>
+
+        {!isAuthenticated ? (
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+            <Button
+              variant="contained"
+              startIcon={<PersonAddAlt1Icon />}
+              onClick={() => openAuthModal('register')}
+              sx={{ fontWeight: 800, px: 2 }}
+            >
+              Create Free Virtual Account
+            </Button>
+            <Button
+              variant="outlined"
+              onClick={() => openAuthModal('login')}
+              sx={{ fontWeight: 700 }}
+            >
+              Sign In
+            </Button>
+          </Box>
+        ) : (
+          <Button
+            size="small"
+            variant="outlined"
+            startIcon={<VerifiedUserIcon sx={{ color: '#00e676' }} />}
+            onClick={() => openAuthModal('profile')}
+            sx={{
+              borderColor: 'rgba(0, 230, 118, 0.4)',
+              color: '#00e676',
+              fontWeight: 700,
+            }}
+          >
+            Account &amp; Statements (@{authUser?.username})
+          </Button>
+        )}
+      </Box>
+
       {/* ── 1. SIMULATOR BANNER & STORAGE / WALLET CONTROLS ── */}
       <Box className="simulator-banner">
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, flexWrap: 'wrap' }}>
@@ -1101,10 +1201,11 @@ function PortfolioView({
           </Button>
         </Box>
 
-        {/* Wallet Controls: Reset, Top Up, Fee Settings */}
+        {/* Wallet Controls: Reset, Top Up, Fee Settings (Enabled when Virtual Account is active) */}
         <Box className="simulator-banner-actions">
           <Button
             size="small"
+            disabled={!isAuthenticated}
             variant={activeControlPanel === 'reset' ? 'contained' : 'outlined'}
             startIcon={<RestartAltIcon sx={{ fontSize: 15 }} />}
             onClick={() => {
@@ -1113,10 +1214,11 @@ function PortfolioView({
             }}
             sx={{ py: 0.45, px: 1.25, fontSize: '0.74rem' }}
           >
-            Reset $10,000
+            Reset Wallet
           </Button>
           <Button
             size="small"
+            disabled={!isAuthenticated}
             variant={activeControlPanel === 'topup' ? 'contained' : 'outlined'}
             startIcon={<AddCardIcon sx={{ fontSize: 15 }} />}
             onClick={() => {
@@ -1129,6 +1231,7 @@ function PortfolioView({
           </Button>
           <Button
             size="small"
+            disabled={!isAuthenticated}
             variant={activeControlPanel === 'fees' ? 'contained' : 'outlined'}
             startIcon={<TuneIcon sx={{ fontSize: 15 }} />}
             onClick={() => {
@@ -1915,26 +2018,42 @@ function PortfolioView({
             </Alert>
           )}
 
-          <Button
-            fullWidth
-            variant="contained"
-            disabled={!orderPreview.valid || submittingOrder}
-            onClick={handleSubmitOrder}
-            sx={{
-              py: 1.2,
-              fontWeight: 800,
-              letterSpacing: '0.5px',
-              bgcolor: side === 'long' ? '#00e676' : '#ff3d00',
-              color: side === 'long' ? '#06090e' : '#ffffff',
-              '&:hover': {
-                bgcolor: side === 'long' ? '#33eb91' : '#ff6333',
-              },
-            }}
-          >
-            {submittingOrder
-              ? 'Executing Simulated Order…'
-              : `Place Simulated ${side.toUpperCase()} ${orderType === 'limit' ? 'Limit' : 'Market'} Order`}
-          </Button>
+          {!isAuthenticated ? (
+            <Button
+              fullWidth
+              variant="contained"
+              startIcon={<PersonAddAlt1Icon />}
+              onClick={() => openAuthModal('register')}
+              sx={{
+                py: 1.2,
+                fontWeight: 800,
+                letterSpacing: '0.4px',
+              }}
+            >
+              Create Virtual Account to Start Paper Trading ($0.00)
+            </Button>
+          ) : (
+            <Button
+              fullWidth
+              variant="contained"
+              disabled={!orderPreview.valid || submittingOrder}
+              onClick={handleSubmitOrder}
+              sx={{
+                py: 1.2,
+                fontWeight: 800,
+                letterSpacing: '0.5px',
+                bgcolor: side === 'long' ? '#00e676' : '#ff3d00',
+                color: side === 'long' ? '#06090e' : '#ffffff',
+                '&:hover': {
+                  bgcolor: side === 'long' ? '#33eb91' : '#ff6333',
+                },
+              }}
+            >
+              {submittingOrder
+                ? 'Executing Simulated Order…'
+                : `Place Simulated ${side.toUpperCase()} ${orderType === 'limit' ? 'Limit' : 'Market'} Order`}
+            </Button>
+          )}
         </Box>
 
         {/* RIGHT COLUMN: OPEN POSITIONS / PENDING LIMIT ORDERS + EQUITY CURVE */}
@@ -2539,6 +2658,7 @@ function PortfolioView({
             <Button
               size="small"
               variant="contained"
+              disabled={!isAuthenticated}
               startIcon={<PictureAsPdfIcon sx={{ fontSize: 15 }} />}
               onClick={() =>
                 exportAccountReport({
@@ -2563,6 +2683,7 @@ function PortfolioView({
             <Button
               size="small"
               variant="outlined"
+              disabled={!isAuthenticated}
               startIcon={<DownloadIcon sx={{ fontSize: 15 }} />}
               onClick={() => {
                 if (journalTab === 1) {
@@ -2591,6 +2712,7 @@ function PortfolioView({
             <Button
               size="small"
               variant="outlined"
+              disabled={!isAuthenticated}
               startIcon={<DownloadIcon sx={{ fontSize: 15 }} />}
               onClick={handleExportJson}
               sx={{ fontSize: '0.74rem' }}

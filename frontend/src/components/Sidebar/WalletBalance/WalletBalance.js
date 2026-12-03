@@ -8,15 +8,16 @@ import { useAuth } from '../../../context/AuthContext';
 import './WalletBalance.css';
 
 function buildSparklineGeometry(equityCurve, initialBalance) {
+  const baseInit = Number.isFinite(Number(initialBalance)) ? Number(initialBalance) : 0;
   const values = (equityCurve || [])
     .slice(-40)
     .map((p) => Number(p?.totalEquityUsdt))
     .filter((v) => Number.isFinite(v) && v >= 0);
 
   if (values.length === 0) {
-    values.push(initialBalance || 10000, initialBalance || 10000);
+    values.push(baseInit, baseInit);
   } else if (values.length === 1) {
-    values.unshift(initialBalance || values[0]);
+    values.unshift(baseInit);
   }
 
   const width = 120;
@@ -52,24 +53,26 @@ function WalletBalance({ onOpenPortfolio, isActive = false }) {
   const { wallet, openPositions, equityCurve } = usePaperTrading();
   const { user, isAuthenticated, openAuthModal } = useAuth();
 
-  const totalEquity = Number(wallet?.totalEquityUsdt ?? 10000);
-  const available = Number(wallet?.availableBalanceUsdt ?? 10000);
-  const initial = Number(wallet?.initialBalanceUsdt ?? 10000);
-  const uPnl = Number(wallet?.unrealizedPnlUsdt ?? 0);
-  const rPnl = Number(wallet?.realizedPnlUsdt ?? 0);
+  const totalEquity = isAuthenticated ? Number(wallet?.totalEquityUsdt ?? 0) : 0;
+  const available = isAuthenticated ? Number(wallet?.availableBalanceUsdt ?? 0) : 0;
+  const initial = isAuthenticated ? Number(wallet?.initialBalanceUsdt ?? 0) : 0;
+  const uPnl = isAuthenticated ? Number(wallet?.unrealizedPnlUsdt ?? 0) : 0;
+  const rPnl = isAuthenticated ? Number(wallet?.realizedPnlUsdt ?? 0) : 0;
   const totalPnl = uPnl + rPnl;
   const totalPnlPct = initial > 0 ? (totalPnl / initial) * 100 : 0;
   const isPositive = totalPnl >= 0;
-  const accentColor = isPositive ? '#00e676' : '#ff3d00';
+  const accentColor = !isAuthenticated ? '#00e5ff' : isPositive ? '#00e676' : '#ff3d00';
 
   const spark = useMemo(
-    () => buildSparklineGeometry(equityCurve, initial),
-    [equityCurve, initial]
+    () => buildSparklineGeometry(isAuthenticated ? equityCurve : [], initial),
+    [isAuthenticated, equityCurve, initial]
   );
 
-  const pnlTooltip = `Unrealized PnL: ${uPnl >= 0 ? '+' : ''}$${uPnl.toFixed(2)} | Realized PnL: ${
-    rPnl >= 0 ? '+' : ''
-  }$${rPnl.toFixed(2)} | Click to open Paper Portfolio`;
+  const pnlTooltip = isAuthenticated
+    ? `Active Account @${user?.username} | uPnL: ${uPnl >= 0 ? '+' : ''}$${uPnl.toFixed(
+        2
+      )} | rPnL: ${rPnl >= 0 ? '+' : ''}$${rPnl.toFixed(2)}`
+    : 'Balance is $0.00 until you create or sign in to your Virtual Paper Trading Account';
 
   return (
     <Tooltip title={pnlTooltip} placement="right" arrow>
@@ -89,7 +92,7 @@ function WalletBalance({ onOpenPortfolio, isActive = false }) {
           <Box className="wallet-header-left">
             <AccountBalanceWalletIcon className="wallet-icon" />
             <Typography variant="caption" className="wallet-title">
-              PAPER EQUITY
+              {isAuthenticated ? 'VIRTUAL EQUITY' : 'PAPER WALLET ($0)'}
             </Typography>
           </Box>
           <Box
@@ -97,15 +100,17 @@ function WalletBalance({ onOpenPortfolio, isActive = false }) {
             className="wallet-sim-pill"
             onClick={(e) => {
               e.stopPropagation();
-              openAuthModal(isAuthenticated ? 'profile' : 'login');
+              openAuthModal(isAuthenticated ? 'profile' : 'register');
             }}
             sx={{
               cursor: 'pointer',
-              color: isAuthenticated ? '#00e676 !important' : undefined,
-              borderColor: isAuthenticated ? 'rgba(0, 230, 118, 0.35) !important' : undefined,
+              color: isAuthenticated ? '#00e676 !important' : '#00e5ff !important',
+              borderColor: isAuthenticated
+                ? 'rgba(0, 230, 118, 0.35) !important'
+                : 'rgba(0, 229, 255, 0.4) !important',
             }}
           >
-            {isAuthenticated ? `@${user?.username}` : 'SIGN IN / SIM'}
+            {isAuthenticated ? `@${user?.username}` : '+ SIGN UP'}
           </Box>
         </Box>
 
@@ -118,15 +123,30 @@ function WalletBalance({ onOpenPortfolio, isActive = false }) {
           <span className="balance-currency">USDT</span>
         </Typography>
 
+        <Typography
+          variant="caption"
+          sx={{
+            display: 'block',
+            fontSize: '0.63rem',
+            fontWeight: 700,
+            letterSpacing: '0.4px',
+            color: '#00e5ff',
+            mb: 0.35,
+          }}
+        >
+          Trade With Eclip • Paper Trading
+        </Typography>
+
         <Box className="wallet-avail-row">
           <Typography variant="caption" className="wallet-avail-text">
-            Avail: $
-            {available.toLocaleString(undefined, {
-              minimumFractionDigits: 2,
-              maximumFractionDigits: 2,
-            })}
+            {isAuthenticated
+              ? `Avail: $${available.toLocaleString(undefined, {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}`
+              : 'Create account to fund wallet'}
           </Typography>
-          {openPositions.length > 0 && (
+          {isAuthenticated && openPositions.length > 0 && (
             <Box component="span" className="wallet-open-pill">
               {openPositions.length} OPEN
             </Box>
@@ -137,10 +157,7 @@ function WalletBalance({ onOpenPortfolio, isActive = false }) {
           <Typography variant="caption" className="pnl-label">
             TOTAL PNL:
           </Typography>
-          <Box
-            className="pnl-chip"
-            sx={{ color: `${accentColor} !important` }}
-          >
+          <Box className="pnl-chip" sx={{ color: `${accentColor} !important` }}>
             {isPositive ? (
               <TrendingUpIcon className="pnl-icon" />
             ) : (
@@ -153,7 +170,6 @@ function WalletBalance({ onOpenPortfolio, isActive = false }) {
           </Box>
         </Box>
 
-        {/* Live Dynamic SVG Sparkline from Equity Snapshots */}
         <Box className="sparkline-chart">
           <svg viewBox="0 0 120 28" width="100%" height="28" style={{ display: 'block' }}>
             <defs>
@@ -172,12 +188,7 @@ function WalletBalance({ onOpenPortfolio, isActive = false }) {
               strokeLinejoin="round"
             />
             {spark.last && (
-              <circle
-                cx={spark.last.x}
-                cy={spark.last.y}
-                r="2.3"
-                fill={accentColor}
-              />
+              <circle cx={spark.last.x} cy={spark.last.y} r="2.3" fill={accentColor} />
             )}
           </svg>
         </Box>
