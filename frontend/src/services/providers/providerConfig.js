@@ -36,26 +36,40 @@ function resolveBackendEndpoints() {
   return { httpBase, wsBase };
 }
 
-export const USER_SESSION_STORAGE_KEY = 'eclipvion_user_session_v1';
+export const USER_SESSION_STORAGE_KEY = 'eclipvion_tab_session_v1';
+
+// Purge any legacy browser localStorage / IndexedDB web cache so 100% of user & trading state lives in Backend SQLite DB
+export function purgeLegacyWebCache() {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const legacyKeys = [
+        'eclipvion_user_session_v1',
+        'eclipvion_user_profile_v1',
+        'eclipvion_wallet_v2',
+        'eclipvion_alerts_v1',
+        'fav_coins',
+      ];
+      legacyKeys.forEach((k) => localStorage.removeItem(k));
+    }
+    if (typeof indexedDB !== 'undefined' && typeof indexedDB.deleteDatabase === 'function') {
+      indexedDB.deleteDatabase('eclipvion_paper_db_v2');
+    }
+  } catch (_e) {
+    // ignore storage access issues
+  }
+}
 
 export function getConfiguredApiToken() {
   if (process.env.REACT_APP_API_TOKEN) {
     return process.env.REACT_APP_API_TOKEN.trim();
-  }
-  try {
-    if (typeof localStorage !== 'undefined') {
-      return (localStorage.getItem('eclipvion_api_token') || '').trim();
-    }
-  } catch (_e) {
-    // ignore storage access issues
   }
   return '';
 }
 
 export function getConfiguredSessionToken() {
   try {
-    if (typeof localStorage !== 'undefined') {
-      return (localStorage.getItem(USER_SESSION_STORAGE_KEY) || '').trim();
+    if (typeof sessionStorage !== 'undefined') {
+      return (sessionStorage.getItem(USER_SESSION_STORAGE_KEY) || '').trim();
     }
   } catch (_e) {
     // ignore storage access issues

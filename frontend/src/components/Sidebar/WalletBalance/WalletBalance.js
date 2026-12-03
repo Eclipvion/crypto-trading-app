@@ -3,6 +3,7 @@ import { Box, Typography, Tooltip } from '@mui/material';
 import TrendingUpIcon from '@mui/icons-material/TrendingUp';
 import TrendingDownIcon from '@mui/icons-material/TrendingDown';
 import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet';
+import EclipvionLogo from '../../Branding/EclipvionLogo';
 import { usePaperTrading } from '../../../context/PaperTradingContext';
 import { useAuth } from '../../../context/AuthContext';
 import './WalletBalance.css';
@@ -61,18 +62,120 @@ function WalletBalance({ onOpenPortfolio, isActive = false }) {
   const totalPnl = uPnl + rPnl;
   const totalPnlPct = initial > 0 ? (totalPnl / initial) * 100 : 0;
   const isPositive = totalPnl >= 0;
-  const accentColor = !isAuthenticated ? '#00e5ff' : isPositive ? '#00e676' : '#ff3d00';
+  const accentColor = isPositive ? '#0ECB81' : '#F6465D';
 
   const spark = useMemo(
     () => buildSparklineGeometry(isAuthenticated ? equityCurve : [], initial),
     [isAuthenticated, equityCurve, initial]
   );
 
-  const pnlTooltip = isAuthenticated
-    ? `Active Account @${user?.username} | uPnL: ${uPnl >= 0 ? '+' : ''}$${uPnl.toFixed(
-        2
-      )} | rPnL: ${rPnl >= 0 ? '+' : ''}$${rPnl.toFixed(2)}`
-    : 'Balance is $0.00 until you create or sign in to your Virtual Paper Trading Account';
+  // ── BEFORE SIGN UP / LOGIN: Pro Exchange Branding Poster Card (Zero Overlap!) ──
+  if (!isAuthenticated) {
+    return (
+      <Tooltip
+        title="Sign Up or Log In to start your Eclipvion Paper Trading session (24/7 Backend DB Engine)"
+        placement="right"
+        arrow
+      >
+        <Box
+          className={`wallet-balance-container promo-locked ${isActive ? 'active' : ''}`}
+          onClick={onOpenPortfolio}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if ((e.key === 'Enter' || e.key === ' ') && onOpenPortfolio) {
+              e.preventDefault();
+              onOpenPortfolio();
+            }
+          }}
+        >
+          <Box className="wallet-header">
+            <EclipvionLogo size={22} />
+            <Box component="span" className="wallet-sim-pill">
+              PAPER
+            </Box>
+          </Box>
+
+          <Box sx={{ mt: 0.2 }}>
+            <Typography
+              sx={{
+                fontFamily: "'Space Grotesk', sans-serif",
+                fontWeight: 900,
+                fontSize: '0.84rem',
+                lineHeight: 1.25,
+                color: '#F7A600',
+                letterSpacing: '0.2px',
+              }}
+            >
+              Trade With Eclipvion
+            </Typography>
+            <Typography
+              variant="caption"
+              sx={{
+                display: 'block',
+                color: '#cbd5e1',
+                fontSize: '0.66rem',
+                fontWeight: 600,
+                lineHeight: 1.35,
+                mt: 0.25,
+              }}
+            >
+              Spot &amp; 125x Futures Paper Trading • 24/7 Live DB Engine
+            </Typography>
+          </Box>
+
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.6, flexWrap: 'wrap' }}>
+            <Box
+              component="span"
+              sx={{
+                px: 0.7,
+                py: 0.15,
+                borderRadius: '4px',
+                fontSize: '0.56rem',
+                fontWeight: 800,
+                bgcolor: 'rgba(14, 203, 129, 0.14)',
+                color: '#0ECB81',
+                border: '1px solid rgba(14, 203, 129, 0.3)',
+              }}
+            >
+              REAL MARKET FEED
+            </Box>
+            <Box
+              component="span"
+              sx={{
+                px: 0.7,
+                py: 0.15,
+                borderRadius: '4px',
+                fontSize: '0.56rem',
+                fontWeight: 800,
+                bgcolor: 'rgba(255, 255, 255, 0.05)',
+                color: '#94a3b8',
+                border: '1px solid rgba(255, 255, 255, 0.1)',
+              }}
+            >
+              $0 UNTIL SIGNUP
+            </Box>
+          </Box>
+
+          <button
+            type="button"
+            className="wallet-cta-btn"
+            onClick={(e) => {
+              e.stopPropagation();
+              openAuthModal('register');
+            }}
+          >
+            Sign Up / Start Trading →
+          </button>
+        </Box>
+      </Tooltip>
+    );
+  }
+
+  // ── ACTIVE LOGGED-IN SESSION: Live Backend SQLite Equity & Running Trades ──
+  const pnlTooltip = `Active Session @${user?.username} | uPnL: ${
+    uPnl >= 0 ? '+' : ''
+  }$${uPnl.toFixed(2)} | rPnL: ${rPnl >= 0 ? '+' : ''}$${rPnl.toFixed(2)}`;
 
   return (
     <Tooltip title={pnlTooltip} placement="right" arrow>
@@ -92,7 +195,7 @@ function WalletBalance({ onOpenPortfolio, isActive = false }) {
           <Box className="wallet-header-left">
             <AccountBalanceWalletIcon className="wallet-icon" />
             <Typography variant="caption" className="wallet-title">
-              {isAuthenticated ? 'VIRTUAL EQUITY' : 'PAPER WALLET ($0)'}
+              EQUITY
             </Typography>
           </Box>
           <Box
@@ -100,17 +203,16 @@ function WalletBalance({ onOpenPortfolio, isActive = false }) {
             className="wallet-sim-pill"
             onClick={(e) => {
               e.stopPropagation();
-              openAuthModal(isAuthenticated ? 'profile' : 'register');
+              openAuthModal('profile');
             }}
             sx={{
               cursor: 'pointer',
-              color: isAuthenticated ? '#00e676 !important' : '#00e5ff !important',
-              borderColor: isAuthenticated
-                ? 'rgba(0, 230, 118, 0.35) !important'
-                : 'rgba(0, 229, 255, 0.4) !important',
+              color: '#0ECB81 !important',
+              background: 'rgba(14, 203, 129, 0.12) !important',
+              borderColor: 'rgba(14, 203, 129, 0.35) !important',
             }}
           >
-            {isAuthenticated ? `@${user?.username}` : '+ SIGN UP'}
+            @{user?.username}
           </Box>
         </Box>
 
@@ -123,32 +225,17 @@ function WalletBalance({ onOpenPortfolio, isActive = false }) {
           <span className="balance-currency">USDT</span>
         </Typography>
 
-        <Typography
-          variant="caption"
-          sx={{
-            display: 'block',
-            fontSize: '0.63rem',
-            fontWeight: 700,
-            letterSpacing: '0.4px',
-            color: '#00e5ff',
-            mb: 0.35,
-          }}
-        >
-          Trade With Eclip • Paper Trading
-        </Typography>
-
         <Box className="wallet-avail-row">
           <Typography variant="caption" className="wallet-avail-text">
-            {isAuthenticated
-              ? `Avail: $${available.toLocaleString(undefined, {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2,
-                })}`
-              : 'Create account to fund wallet'}
+            Avail: $
+            {available.toLocaleString(undefined, {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            })}
           </Typography>
-          {isAuthenticated && openPositions.length > 0 && (
+          {openPositions.length > 0 && (
             <Box component="span" className="wallet-open-pill">
-              {openPositions.length} OPEN
+              {openPositions.length} LIVE
             </Box>
           )}
         </Box>

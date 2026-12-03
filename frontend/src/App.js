@@ -25,6 +25,7 @@ import NotificationsActiveIcon from '@mui/icons-material/NotificationsActive';
 import NotificationsNoneIcon from '@mui/icons-material/NotificationsNone';
 import PersonOutlineIcon from '@mui/icons-material/PersonOutline';
 import VerifiedUserIcon from '@mui/icons-material/VerifiedUser';
+import EclipvionLogo from './components/Branding/EclipvionLogo';
 import MarketData from './components/MarketData/MarketData';
 import Sidebar from './components/Sidebar/Sidebar';
 import { useMarketStreamMeta } from './context/MarketStreamContext';
@@ -414,20 +415,7 @@ function App() {
     return () => clearTimeout(timer);
   }, []);
 
-  const [favorites, setFavorites] = useState(() => {
-    try {
-      const saved = localStorage.getItem('fav_coins');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.every((x) => typeof x === 'string')) {
-          return parsed;
-        }
-      }
-    } catch (e) {
-      console.warn('Error loading favorites from localStorage:', e);
-    }
-    return ['BTC', 'ETH', 'SOL', 'BNB'];
-  });
+  const [favorites, setFavorites] = useState(['BTC', 'ETH', 'SOL', 'BNB']);
 
   const toggleFavorite = (coinName) => {
     if (!coinName) return;
@@ -435,10 +423,10 @@ function App() {
       const next = prev.includes(coinName)
         ? prev.filter((c) => c !== coinName)
         : [...prev, coinName];
-      localStorage.setItem('fav_coins', JSON.stringify(next));
       if (activeProvider && String(activeProvider).toUpperCase().startsWith('BACKEND')) {
         fetch(`${PROVIDER_CONFIG.backend.httpBase}/api/v1/sync/preferences/favorites`, {
           method: 'PUT',
+          cache: 'no-store',
           headers: buildBackendAuthHeaders({
             'Content-Type': 'application/json',
             Accept: 'application/json',
@@ -450,13 +438,15 @@ function App() {
     });
   };
 
-  // Hydrate favorites from Backend `/api/v1/sync/preferences` when Backend comes online
+  // Hydrate favorites directly from Backend SQLite `/api/v1/sync/preferences` (zero localStorage cache)
   useEffect(() => {
-    if (!activeProvider || !String(activeProvider).toUpperCase().startsWith('BACKEND')) {
+    if (!isAuthenticated) {
+      setFavorites(['BTC', 'ETH', 'SOL', 'BNB']);
       return undefined;
     }
     let cancelled = false;
     fetch(`${PROVIDER_CONFIG.backend.httpBase}/api/v1/sync/preferences`, {
+      cache: 'no-store',
       headers: buildBackendAuthHeaders({ Accept: 'application/json' }),
     })
       .then((res) => (res.ok ? res.json() : null))
@@ -479,14 +469,13 @@ function App() {
         }
         if (Array.isArray(favVal) && favVal.length > 0 && favVal.every((x) => typeof x === 'string')) {
           setFavorites(favVal);
-          localStorage.setItem('fav_coins', JSON.stringify(favVal));
         }
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [activeProvider]);
+  }, [isAuthenticated, authUser?.id, activeProvider]);
 
   // Initialize or enrich selectedCoin once exchangeInfo symbols arrive
   useEffect(() => {
@@ -636,64 +625,29 @@ function App() {
               <MenuIcon sx={{ fontSize: '1.35rem' }} />
             </IconButton>
 
-            <Typography
-              component="div"
-              sx={{
-                fontFamily: "'Space Grotesk', sans-serif",
-                fontWeight: 800,
-                fontSize: { xs: '1.05rem', sm: '1.25rem', md: '1.35rem' },
-                letterSpacing: { xs: '1px', sm: '1.5px' },
-                display: 'flex',
-                alignItems: 'center',
-                gap: 1,
-                whiteSpace: 'nowrap',
-              }}
+            <Box
+              onClick={() => switchViewMode('market')}
+              sx={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
             >
-              <Box
-                component="span"
-                sx={{
-                  background: 'linear-gradient(135deg, #00e5ff 0%, #7c4dff 100%)',
-                  WebkitBackgroundClip: 'text',
-                  WebkitTextFillColor: 'transparent',
-                  textTransform: 'uppercase',
-                }}
-              >
-                Eclipvion
-              </Box>
-              <Box
-                component="span"
-                sx={{
-                  display: { xs: 'none', sm: 'inline-block' },
-                  color: 'text.secondary',
-                  fontSize: '0.72rem',
-                  fontWeight: 700,
-                  letterSpacing: '1.2px',
-                  px: 1,
-                  py: 0.2,
-                  borderRadius: '6px',
-                  border: '1px solid rgba(255, 255, 255, 0.08)',
-                  background: 'rgba(255, 255, 255, 0.02)',
-                }}
-              >
-                TRADE
-              </Box>
-            </Typography>
+              <EclipvionLogo size={30} showBadge badgeText="TRADE" />
+            </Box>
 
             <Box
               sx={{
                 display: { xs: 'none', xl: 'inline-flex' },
-                bgcolor: 'rgba(0, 229, 255, 0.1)',
-                color: '#00e5ff',
-                fontSize: '0.7rem',
-                px: 1.2,
-                py: 0.15,
-                borderRadius: '99px',
-                border: '1px solid rgba(0, 229, 255, 0.2)',
+                bgcolor: 'rgba(247, 166, 0, 0.12)',
+                color: '#F7A600',
+                fontSize: '0.68rem',
+                px: 1.15,
+                py: 0.18,
+                borderRadius: '6px',
+                border: '1px solid rgba(247, 166, 0, 0.35)',
                 fontFamily: "'Space Grotesk', sans-serif",
-                fontWeight: 600,
+                fontWeight: 800,
+                letterSpacing: '0.5px',
               }}
             >
-              v2026.1
+              PAPER &amp; LIVE PRO
             </Box>
           </Box>
 
@@ -862,36 +816,43 @@ function App() {
             >
               <Button
                 size="small"
-                variant="outlined"
-                onClick={() => openAuthModal(isAuthenticated ? 'profile' : 'login')}
+                variant={isAuthenticated ? 'outlined' : 'contained'}
+                onClick={() => openAuthModal(isAuthenticated ? 'profile' : 'register')}
                 startIcon={
                   isAuthenticated ? (
-                    <VerifiedUserIcon sx={{ fontSize: '15px !important', color: '#00e676' }} />
+                    <VerifiedUserIcon sx={{ fontSize: '15px !important', color: '#0ECB81' }} />
                   ) : (
-                    <PersonOutlineIcon sx={{ fontSize: '16px !important', color: '#00e5ff' }} />
+                    <PersonOutlineIcon sx={{ fontSize: '16px !important', color: '#0B0E11' }} />
                   )
                 }
                 sx={{
-                  py: 0.35,
-                  px: { xs: 1, sm: 1.3 },
+                  py: 0.4,
+                  px: { xs: 1.05, sm: 1.35 },
                   minWidth: 0,
-                  borderRadius: '99px',
+                  borderRadius: '8px',
                   fontSize: '0.73rem',
-                  fontWeight: 700,
-                  borderColor: isAuthenticated
-                    ? 'rgba(0, 230, 118, 0.38)'
-                    : 'rgba(0, 229, 255, 0.28)',
-                  bgcolor: isAuthenticated
-                    ? 'rgba(0, 230, 118, 0.08)'
-                    : 'rgba(0, 229, 255, 0.05)',
-                  color: isAuthenticated ? '#00e676' : '#f8fafc',
+                  fontWeight: 800,
+                  ...(isAuthenticated
+                    ? {
+                        borderColor: 'rgba(14, 203, 129, 0.45)',
+                        bgcolor: 'rgba(14, 203, 129, 0.1)',
+                        color: '#0ECB81',
+                      }
+                    : {
+                        background: 'linear-gradient(90deg, #F7A600 0%, #FFB800 100%)',
+                        color: '#0B0E11',
+                        boxShadow: '0 3px 12px rgba(247, 166, 0, 0.3)',
+                        '&:hover': {
+                          background: 'linear-gradient(90deg, #FFB800 0%, #FFD147 100%)',
+                        },
+                      }),
                 }}
               >
                 <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
-                  {isAuthenticated ? `@${authUser?.username}` : 'Virtual Account'}
+                  {isAuthenticated ? `@${authUser?.username}` : 'Sign Up / Trade'}
                 </Box>
                 <Box component="span" sx={{ display: { xs: 'inline', sm: 'none' } }}>
-                  {isAuthenticated ? `@${String(authUser?.username || '').slice(0, 8)}` : 'Account'}
+                  {isAuthenticated ? `@${String(authUser?.username || '').slice(0, 8)}` : 'Sign Up'}
                 </Box>
               </Button>
             </Tooltip>

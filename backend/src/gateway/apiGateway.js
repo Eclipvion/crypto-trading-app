@@ -148,6 +148,8 @@ function createApiGateway(options = {}) {
     if (ttlMs <= 0) {
       stats.bypassedRequests += 1;
       res.setHeader('X-Gateway-Cache', 'BYPASS');
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
       return next();
     }
 

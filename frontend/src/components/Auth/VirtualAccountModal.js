@@ -16,12 +16,11 @@ import {
   CircularProgress,
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
-import VerifiedUserIcon from '@mui/icons-material/VerifiedUser';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import KeyIcon from '@mui/icons-material/Key';
 import LogoutIcon from '@mui/icons-material/Logout';
 import CloudDownloadIcon from '@mui/icons-material/CloudDownload';
-import SyncAltIcon from '@mui/icons-material/SyncAlt';
+import EclipvionLogo from '../Branding/EclipvionLogo';
 import { useAuth } from '../../context/AuthContext';
 import { usePaperTrading } from '../../context/PaperTradingContext';
 import { exportAccountReport } from '../../utils/accountReportExporter';
@@ -42,7 +41,6 @@ function VirtualAccountModal() {
     forgotPassword,
     resetPassword,
     logout,
-    claimGuestData,
   } = useAuth();
 
   const {
@@ -259,29 +257,6 @@ function VirtualAccountModal() {
     }
   };
 
-  const handleClaimGuest = async () => {
-    setErrorMsg('');
-    setBusy(true);
-    try {
-      const res = await claimGuestData({ clearGuest: false });
-      const c = res?.claimed || {};
-      pushToast({
-        severity: 'success',
-        type: 'GUEST_CLAIMED',
-        message: `Imported Guest data (${c.positions || 0} positions, ${c.trades || 0} trades, ${
-          c.alerts || 0
-        } alerts)`,
-      });
-      setInfoMsg(
-        `Imported ${c.positions || 0} positions, ${c.orders || 0} orders, and ${c.trades || 0} trades into @${user?.username}.`
-      );
-    } catch (err) {
-      setErrorMsg(err?.message || 'Failed to import guest trades');
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const handleQuickReport = async (format) => {
     await exportAccountReport({
       format,
@@ -307,8 +282,8 @@ function VirtualAccountModal() {
       fullWidth
       PaperProps={{
         sx: {
-          bgcolor: '#0f1420',
-          border: '1px solid rgba(0, 229, 255, 0.22)',
+          bgcolor: '#0D111A',
+          border: '1px solid rgba(247, 166, 0, 0.4)',
           borderRadius: 3,
         },
       }}
@@ -318,20 +293,15 @@ function VirtualAccountModal() {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          pb: 1,
-          borderBottom: '1px solid rgba(255,255,255,0.06)',
+          pb: 1.25,
+          borderBottom: '1px solid rgba(255,255,255,0.08)',
         }}
       >
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          <VerifiedUserIcon sx={{ color: '#00e5ff', fontSize: 22 }} />
-          <Box>
-            <Typography sx={{ fontWeight: 800, fontSize: '1rem', fontFamily: "'Space Grotesk', sans-serif" }}>
-              {isAuthenticated
-                ? `Virtual Trading Account — @${user.username}`
-                : 'Virtual Paper Trading Account (Local SQLite)'}
-            </Typography>
-            <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-              100% Free Local DB Persistence • 6-Digit OTP Security • Real Market Prices
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
+          <EclipvionLogo size={30} showBadge badgeText="PAPER" />
+          <Box sx={{ display: { xs: 'none', sm: 'block' } }}>
+            <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block' }}>
+              Tab Session • 24/7 Backend SQLite DB (No Web Cache)
             </Typography>
           </Box>
         </Box>
@@ -439,16 +409,10 @@ function VirtualAccountModal() {
 
             <Divider />
 
-            <Box sx={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
-              <Button
-                size="small"
-                variant="outlined"
-                startIcon={<SyncAltIcon />}
-                disabled={busy}
-                onClick={handleClaimGuest}
-              >
-                Import Guest Sandbox Trades
-              </Button>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+              <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                Closing the tab or signing out ends the UI session, while your open trades &amp; TP/SL keep running 24/7 in Backend SQLite!
+              </Typography>
               <Button
                 size="small"
                 color="secondary"
@@ -460,12 +424,12 @@ function VirtualAccountModal() {
                   pushToast({
                     severity: 'info',
                     type: 'AUTH_LOGOUT',
-                    message: 'Signed out — Paper Trading balance locked at $0.00 until Sign In',
+                    message: 'Session closed — your open trades continue running 24/7 in Backend SQLite DB',
                   });
                   closeAuthModal();
                 }}
               >
-                Sign Out
+                Log Out (End Session)
               </Button>
             </Box>
           </Box>
@@ -513,7 +477,7 @@ function VirtualAccountModal() {
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <Button
                     size="small"
-                    sx={{ color: '#00e5ff', fontSize: '0.78rem' }}
+                    sx={{ color: '#F7A600', fontSize: '0.78rem', fontWeight: 700 }}
                     onClick={() => {
                       setResetIdentifier(loginId);
                       setResetOtpSent(false);
@@ -522,8 +486,20 @@ function VirtualAccountModal() {
                   >
                     Forgot Password / Use Recovery Key?
                   </Button>
-                  <Button type="submit" variant="contained" disabled={busy}>
-                    {busy ? <CircularProgress size={18} /> : 'Sign In'}
+                  <Button
+                    type="submit"
+                    variant="contained"
+                    disabled={busy}
+                    sx={{
+                      fontWeight: 900,
+                      background: 'linear-gradient(90deg, #F7A600 0%, #FFB800 100%)',
+                      color: '#0B0E11',
+                      '&:hover': {
+                        background: 'linear-gradient(90deg, #FFB800 0%, #FFD147 100%)',
+                      },
+                    }}
+                  >
+                    {busy ? <CircularProgress size={18} /> : 'Log In & Start Session'}
                   </Button>
                 </Box>
               </Box>
@@ -601,7 +577,20 @@ function VirtualAccountModal() {
                   />
                 </Box>
 
-                <Button type="submit" variant="contained" disabled={busy} sx={{ mt: 0.5 }}>
+                <Button
+                  type="submit"
+                  variant="contained"
+                  disabled={busy}
+                  sx={{
+                    mt: 0.5,
+                    fontWeight: 900,
+                    background: 'linear-gradient(90deg, #F7A600 0%, #FFB800 100%)',
+                    color: '#0B0E11',
+                    '&:hover': {
+                      background: 'linear-gradient(90deg, #FFB800 0%, #FFD147 100%)',
+                    },
+                  }}
+                >
                   {busy ? <CircularProgress size={18} /> : 'Create Account & Get 6-Digit OTP'}
                 </Button>
               </Box>

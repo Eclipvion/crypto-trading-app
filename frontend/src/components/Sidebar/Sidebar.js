@@ -13,10 +13,10 @@ import DashboardIcon from '@mui/icons-material/Dashboard';
 import CompareArrowsIcon from '@mui/icons-material/CompareArrows';
 import AssessmentIcon from '@mui/icons-material/Assessment';
 import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet';
-import TerminalIcon from '@mui/icons-material/Terminal';
 import CloseIcon from '@mui/icons-material/Close';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
+import EclipvionLogo from '../Branding/EclipvionLogo';
 import WalletBalance from './WalletBalance/WalletBalance';
 import WatchlistPanel from './WatchlistPanel/WatchlistPanel';
 import MarketSummary from './MarketSummary/MarketSummary';
@@ -115,20 +115,7 @@ function Sidebar({
           onClick={handleDesktopToggle}
           title={!isMobileView ? (isCollapsed ? 'Expand Sidebar' : 'Collapse Sidebar') : ''}
         >
-          <TerminalIcon
-            className="logo-icon-svg"
-            sx={{
-              fontSize: '1.45rem',
-              color: '#00e5ff',
-              filter: 'drop-shadow(0 0 6px rgba(0, 229, 255, 0.4))',
-              transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
-            }}
-          />
-          {showExpandedContent && (
-            <Typography variant="h6" className="logo-text">
-              TERMINAL
-            </Typography>
-          )}
+          <EclipvionLogo size={26} compact={!showExpandedContent} />
         </Box>
 
         {/* Desktop Collapse/Expand Button */}

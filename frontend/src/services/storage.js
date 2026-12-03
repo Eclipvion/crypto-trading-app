@@ -1363,6 +1363,7 @@ async function backendRequest(path, { method = 'GET', body = undefined, timeoutM
   try {
     const res = await fetch(url, {
       method,
+      cache: 'no-store',
       signal: controller.signal,
       headers: buildBackendAuthHeaders({
         Accept: 'application/json',

@@ -1,23 +1,46 @@
 .wallet-balance-container {
   width: 100%;
   padding: 12px 13px;
-  background: rgba(18, 22, 33, 0.55);
-  border: 1px solid rgba(0, 229, 255, 0.12);
-  backdrop-filter: blur(12px);
+  background: rgba(16, 20, 30, 0.88);
+  border: 1px solid rgba(247, 166, 0, 0.24);
   border-radius: 12px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  transition: all 0.25s ease;
+  gap: 7px;
+  transition: all 0.22s ease;
   cursor: pointer;
   flex-shrink: 0;
+  overflow: hidden;
+}
+
+.wallet-balance-container.promo-locked {
+  background: linear-gradient(
+    145deg,
+    rgba(247, 166, 0, 0.16) 0%,
+    rgba(14, 18, 27, 0.98) 62%,
+    rgba(14, 203, 129, 0.07) 100%
+  );
+  border: 1px solid rgba(247, 166, 0, 0.42);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 209, 71, 0.14);
+  padding: 13px;
+  gap: 8px;
 }
 
 .wallet-balance-container:hover,
 .wallet-balance-container.active {
-  background: rgba(18, 26, 40, 0.78);
-  border-color: rgba(0, 229, 255, 0.35);
-  box-shadow: 0 4px 18px rgba(0, 229, 255, 0.12);
+  background: rgba(20, 25, 38, 0.96);
+  border-color: rgba(247, 166, 0, 0.65);
+  box-shadow: 0 6px 22px rgba(247, 166, 0, 0.16);
+}
+
+.wallet-balance-container.promo-locked:hover {
+  background: linear-gradient(
+    145deg,
+    rgba(247, 166, 0, 0.22) 0%,
+    rgba(16, 21, 32, 0.99) 62%,
+    rgba(14, 203, 129, 0.1) 100%
+  );
+  border-color: #f7a600;
 }
 
 .wallet-header {
@@ -25,40 +48,72 @@
   justify-content: space-between;
   align-items: center;
   gap: 6px;
+  width: 100%;
+  min-width: 0;
 }
 
 .wallet-header-left {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
 }
 
 .wallet-icon {
-  font-size: 1rem !important;
-  color: #00e5ff;
+  font-size: 0.95rem !important;
+  color: #f7a600;
+  flex-shrink: 0;
 }
 
 .wallet-title {
   color: var(--text-secondary);
   font-family: 'Space Grotesk', sans-serif !important;
-  font-weight: 700 !important;
-  font-size: 0.62rem !important;
-  letter-spacing: 0.7px !important;
+  font-weight: 800 !important;
+  font-size: 0.6rem !important;
+  letter-spacing: 0.6px !important;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .wallet-sim-pill {
   font-family: 'Space Grotesk', sans-serif;
-  font-size: 0.54rem;
+  font-size: 0.56rem;
   font-weight: 800;
-  letter-spacing: 0.6px;
-  padding: 1px 6px;
-  border-radius: 99px;
-  color: #ffab00;
-  background: rgba(255, 171, 0, 0.12);
-  border: 1px solid rgba(255, 171, 0, 0.32);
+  letter-spacing: 0.4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  color: #f7a600;
+  background: rgba(247, 166, 0, 0.14);
+  border: 1px solid rgba(247, 166, 0, 0.38);
   white-space: nowrap;
+  flex-shrink: 0;
+  max-width: 92px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wallet-cta-btn {
+  width: 100%;
+  border: none;
+  border-radius: 8px;
+  padding: 7px 10px;
+  background: linear-gradient(90deg, #f7a600 0%, #ffb800 100%);
+  color: #0b0e11;
+  font-family: 'Space Grotesk', sans-serif;
+  font-weight: 900;
+  font-size: 0.72rem;
+  letter-spacing: 0.4px;
+  cursor: pointer;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, filter 0.16s ease;
+  box-shadow: 0 4px 12px rgba(247, 166, 0, 0.25);
+}
+
+.wallet-cta-btn:hover {
+  filter: brightness(1.06);
+  box-shadow: 0 6px 16px rgba(247, 166, 0, 0.38);
 }
 
 .balance-amount {
@@ -71,9 +126,9 @@
 }
 
 .balance-currency {
-  font-size: 0.7rem !important;
-  color: var(--text-secondary);
-  font-weight: 700;
+  font-size: 0.68rem !important;
+  color: #f7a600;
+  font-weight: 800;
   font-family: 'Space Grotesk', sans-serif;
 }
 
@@ -95,11 +150,12 @@
   font-family: 'Space Grotesk', sans-serif;
   font-size: 0.56rem;
   font-weight: 800;
-  padding: 1px 5px;
+  padding: 1px 6px;
   border-radius: 5px;
-  color: #00e5ff;
-  background: rgba(0, 229, 255, 0.12);
-  border: 1px solid rgba(0, 229, 255, 0.28);
+  color: #f7a600;
+  background: rgba(247, 166, 0, 0.14);
+  border: 1px solid rgba(247, 166, 0, 0.35);
+  flex-shrink: 0;
 }
 
 .pnl-row {

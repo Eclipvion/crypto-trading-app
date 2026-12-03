@@ -10,10 +10,10 @@ import {
   PROVIDER_CONFIG,
   USER_SESSION_STORAGE_KEY,
   buildBackendAuthHeaders,
+  purgeLegacyWebCache,
 } from '../services/providers/providerConfig';
 import { backendAdapter } from '../services/providers/backendProvider';
 
-const USER_CACHE_STORAGE_KEY = 'eclipvion_user_profile_v1';
 const AuthContext = createContext(null);
 
 async function authFetch(path, { method = 'GET', body, sessionTokenOverride } = {}) {
@@ -31,6 +31,7 @@ async function authFetch(path, { method = 'GET', body, sessionTokenOverride } = 
 
     const res = await fetch(`${PROVIDER_CONFIG.backend.httpBase}${path}`, {
       method,
+      cache: 'no-store',
       signal: controller.signal,
       headers,
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
@@ -54,23 +55,22 @@ async function authFetch(path, { method = 'GET', body, sessionTokenOverride } = 
 }
 
 export function AuthProvider({ children }) {
+  // Purge any old localStorage / IndexedDB web cache on mount — session token lives ONLY in tab sessionStorage
+  useEffect(() => {
+    purgeLegacyWebCache();
+  }, []);
+
   const [sessionToken, setSessionToken] = useState(() => {
     try {
-      return localStorage.getItem(USER_SESSION_STORAGE_KEY) || '';
-    } catch (_e) {
-      return '';
-    }
+      if (typeof sessionStorage !== 'undefined') {
+        return (sessionStorage.getItem(USER_SESSION_STORAGE_KEY) || '').trim();
+      }
+    } catch (_e) {}
+    return '';
   });
 
-  const [user, setUser] = useState(() => {
-    try {
-      const raw = localStorage.getItem(USER_CACHE_STORAGE_KEY);
-      return raw ? JSON.parse(raw) : null;
-    } catch (_e) {
-      return null;
-    }
-  });
-
+  // User profile is NEVER cached in browser storage — always hydrated live from Backend SQLite DB
+  const [user, setUser] = useState(null);
   const [isCheckingSession, setIsCheckingSession] = useState(Boolean(sessionToken));
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authModalInitialTab, setAuthModalInitialTab] = useState('login');
@@ -78,15 +78,12 @@ export function AuthProvider({ children }) {
   const applySessionState = useCallback((nextToken, nextUser) => {
     const cleanToken = nextToken ? String(nextToken).trim() : '';
     try {
-      if (cleanToken) {
-        localStorage.setItem(USER_SESSION_STORAGE_KEY, cleanToken);
-      } else {
-        localStorage.removeItem(USER_SESSION_STORAGE_KEY);
-      }
-      if (nextUser) {
-        localStorage.setItem(USER_CACHE_STORAGE_KEY, JSON.stringify(nextUser));
-      } else {
-        localStorage.removeItem(USER_CACHE_STORAGE_KEY);
+      if (typeof sessionStorage !== 'undefined') {
+        if (cleanToken) {
+          sessionStorage.setItem(USER_SESSION_STORAGE_KEY, cleanToken);
+        } else {
+          sessionStorage.removeItem(USER_SESSION_STORAGE_KEY);
+        }
       }
     } catch (_e) {}
 
@@ -99,25 +96,33 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
-  // Verify persisted session token on mount
+  // Validate active tab session token against Backend SQLite DB (/api/v1/auth/me)
   useEffect(() => {
     if (!sessionToken) {
+      setUser(null);
       setIsCheckingSession(false);
       return undefined;
     }
 
     let cancelled = false;
+    setIsCheckingSession(true);
     authFetch('/api/v1/auth/me', { sessionTokenOverride: sessionToken })
       .then((res) => {
         if (cancelled) return;
         if (res?.authenticated && res?.user) {
-          applySessionState(sessionToken, res.user);
+          setUser(res.user);
+          backendAdapter.authenticateSession(sessionToken);
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new Event('eclipvion:auth-changed'));
+          }
         } else {
           applySessionState('', null);
         }
       })
       .catch(() => {
-        // Keep cached profile if backend is temporarily unreachable
+        if (!cancelled) {
+          applySessionState('', null);
+        }
       })
       .finally(() => {
         if (!cancelled) setIsCheckingSession(false);
@@ -209,21 +214,10 @@ export function AuthProvider({ children }) {
         });
       }
     } catch (_e) {
-      // Proceed with local sign-out even if offline
+      // Proceed with session cleanup
     }
     applySessionState('', null);
   }, [sessionToken, applySessionState]);
-
-  const claimGuestData = useCallback(async ({ clearGuest = false, adoptGuestBalance = false } = {}) => {
-    const res = await authFetch('/api/v1/account/claim-guest-data', {
-      method: 'POST',
-      body: { clearGuest, adoptGuestBalance },
-    });
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new Event('eclipvion:auth-changed'));
-    }
-    return res;
-  }, []);
 
   const value = useMemo(
     () => ({
@@ -242,7 +236,6 @@ export function AuthProvider({ children }) {
       forgotPassword,
       resetPassword,
       logout,
-      claimGuestData,
     }),
     [
       user,
@@ -259,7 +252,6 @@ export function AuthProvider({ children }) {
       forgotPassword,
       resetPassword,
       logout,
-      claimGuestData,
     ]
   );
 

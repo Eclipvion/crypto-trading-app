@@ -24,7 +24,6 @@ import {
 import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet';
 import ScienceIcon from '@mui/icons-material/Science';
 import StorageIcon from '@mui/icons-material/Storage';
-import CloudSyncIcon from '@mui/icons-material/CloudSync';
 import RestartAltIcon from '@mui/icons-material/RestartAlt';
 import AddCardIcon from '@mui/icons-material/AddCard';
 import TuneIcon from '@mui/icons-material/Tune';
@@ -39,6 +38,7 @@ import VerifiedUserIcon from '@mui/icons-material/VerifiedUser';
 import PersonAddAlt1Icon from '@mui/icons-material/PersonAddAlt1';
 import ShowChartIcon from '@mui/icons-material/ShowChart';
 import ImageIcon from '@mui/icons-material/Image';
+import EclipvionLogo from '../Branding/EclipvionLogo';
 import { useMarketStream } from '../../context/MarketStreamContext';
 import { useAuth } from '../../context/AuthContext';
 import { usePaperTrading } from '../../context/PaperTradingContext';
@@ -389,8 +389,6 @@ function PortfolioView({
   const [reportRange, setReportRange] = useState('all');
   const {
     storageMode,
-    isSyncing,
-    hasLocalDataToSync,
     wallet,
     openPositions,
     openOrders,
@@ -406,7 +404,6 @@ function PortfolioView({
     resetPaperWallet,
     topUpPaperWallet,
     updatePaperFees,
-    syncLocalToBackend,
   } = usePaperTrading();
 
   const coins = useMemo(
@@ -992,17 +989,17 @@ function PortfolioView({
 
   return (
     <Box className="portfolio-workspace">
-      {/* ── 0. POSTER BANNER: TRADE WITH ECLIP — PAPER TRADING ── */}
+      {/* ── 0. POSTER BANNER: TRADE WITH ECLIPVION — PAPER TRADING ── */}
       <Box
         className="portfolio-glass-card"
         sx={{
           p: { xs: 2, sm: 2.5 },
           background: isAuthenticated
-            ? 'linear-gradient(135deg, rgba(0, 229, 255, 0.09) 0%, rgba(0, 230, 118, 0.07) 100%)'
-            : 'linear-gradient(135deg, rgba(0, 229, 255, 0.14) 0%, rgba(18, 22, 33, 0.98) 65%, rgba(255, 171, 0, 0.10) 100%)',
+            ? 'linear-gradient(135deg, rgba(247, 166, 0, 0.12) 0%, rgba(14, 203, 129, 0.08) 100%)'
+            : 'linear-gradient(135deg, rgba(247, 166, 0, 0.18) 0%, rgba(14, 18, 28, 0.98) 62%, rgba(247, 166, 0, 0.08) 100%)',
           border: isAuthenticated
-            ? '1px solid rgba(0, 230, 118, 0.30)'
-            : '1px solid rgba(0, 229, 255, 0.38)',
+            ? '1px solid rgba(14, 203, 129, 0.35)'
+            : '1px solid rgba(247, 166, 0, 0.48)',
           display: 'flex',
           flexWrap: 'wrap',
           alignItems: 'center',
@@ -1011,43 +1008,42 @@ function PortfolioView({
         }}
       >
         <Box sx={{ flex: '1 1 320px' }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 0.6 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, flexWrap: 'wrap', mb: 0.75 }}>
+            <EclipvionLogo size={34} />
             <Typography
               sx={{
                 fontFamily: "'Space Grotesk', sans-serif",
                 fontWeight: 900,
-                fontSize: { xs: '1.15rem', sm: '1.38rem' },
-                letterSpacing: '0.8px',
-                background: 'linear-gradient(90deg, #00e5ff 0%, #00e676 100%)',
+                fontSize: { xs: '1.1rem', sm: '1.35rem' },
+                letterSpacing: '0.5px',
+                background: 'linear-gradient(90deg, #FFD147 0%, #F7A600 55%, #0ECB81 100%)',
                 WebkitBackgroundClip: 'text',
                 WebkitTextFillColor: 'transparent',
               }}
             >
-              Trade With Eclip — Paper Trading
+              Trade With Eclipvion — Paper Trading
             </Typography>
             <Chip
               size="small"
               label={
                 isAuthenticated
-                  ? `ACTIVE • @${authUser?.username}`
-                  : 'INITIAL BALANCE: $0.00 (LOCKED)'
+                  ? `LIVE SESSION • @${authUser?.username}`
+                  : 'BALANCE: $0.00 UNTIL SIGNUP'
               }
               sx={{
                 height: 22,
-                fontSize: '0.66rem',
+                fontSize: '0.65rem',
                 fontWeight: 800,
-                color: isAuthenticated ? '#00e676' : '#ffab00',
-                bgcolor: isAuthenticated ? 'rgba(0,230,118,0.14)' : 'rgba(255,171,0,0.14)',
-                borderColor: isAuthenticated ? 'rgba(0,230,118,0.38)' : 'rgba(255,171,0,0.4)',
+                color: isAuthenticated ? '#0ECB81' : '#F7A600',
+                bgcolor: isAuthenticated ? 'rgba(14,203,129,0.14)' : 'rgba(247,166,0,0.16)',
+                borderColor: isAuthenticated ? 'rgba(14,203,129,0.4)' : 'rgba(247,166,0,0.45)',
               }}
             />
           </Box>
-          <Typography variant="body2" sx={{ color: 'text.secondary', fontSize: '0.85rem' }}>
+          <Typography variant="body2" sx={{ color: 'text.secondary', fontSize: '0.84rem' }}>
             {isAuthenticated
-              ? `Welcome back, ${
-                  authUser?.displayName || authUser?.username
-                }! Your personal SQLite Virtual Account is live — Spot/Futures order execution, 24/7 TP/SL triggers, wallet controls, and PDF/CSV statements are active.`
-              : 'Your virtual balance stays $0.00 until you create or sign in to your free Virtual Account (6-Digit OTP verification + permanent local SQLite storage). Sign up to unlock your virtual USDT balance, live Spot & Futures execution, and downloadable statements!'}
+              ? `Active Tab Session for @${authUser?.username} — 100% stored in Backend SQLite DB (zero browser cache). Your open positions, limit orders, and TP/SL keep running 24/7 on the server even if you close this tab or log out!`
+              : 'Trade Spot & 125x Futures on real live market prices with zero financial risk. Balance stays $0.00 until you Sign Up or Log In — once logged in, your session stays active until Logout or Tab Close while your trades run 24/7 in Backend SQLite DB!'}
           </Typography>
         </Box>
 
@@ -1057,31 +1053,45 @@ function PortfolioView({
               variant="contained"
               startIcon={<PersonAddAlt1Icon />}
               onClick={() => openAuthModal('register')}
-              sx={{ fontWeight: 800, px: 2 }}
+              sx={{
+                fontWeight: 900,
+                px: 2.2,
+                background: 'linear-gradient(90deg, #F7A600 0%, #FFB800 100%)',
+                color: '#0B0E11',
+                boxShadow: '0 4px 14px rgba(247, 166, 0, 0.3)',
+                '&:hover': {
+                  background: 'linear-gradient(90deg, #FFB800 0%, #FFD147 100%)',
+                },
+              }}
             >
-              Create Free Virtual Account
+              Sign Up &amp; Start Trading
             </Button>
             <Button
               variant="outlined"
               onClick={() => openAuthModal('login')}
-              sx={{ fontWeight: 700 }}
+              sx={{
+                fontWeight: 800,
+                borderColor: 'rgba(247, 166, 0, 0.45)',
+                color: '#F7A600',
+                '&:hover': { borderColor: '#F7A600', bgcolor: 'rgba(247, 166, 0, 0.08)' },
+              }}
             >
-              Sign In
+              Log In
             </Button>
           </Box>
         ) : (
           <Button
             size="small"
             variant="outlined"
-            startIcon={<VerifiedUserIcon sx={{ color: '#00e676' }} />}
+            startIcon={<VerifiedUserIcon sx={{ color: '#0ECB81' }} />}
             onClick={() => openAuthModal('profile')}
             sx={{
-              borderColor: 'rgba(0, 230, 118, 0.4)',
-              color: '#00e676',
-              fontWeight: 700,
+              borderColor: 'rgba(14, 203, 129, 0.45)',
+              color: '#0ECB81',
+              fontWeight: 800,
             }}
           >
-            Account &amp; Statements (@{authUser?.username})
+            Session &amp; Reports (@{authUser?.username})
           </Button>
         )}
       </Box>
@@ -1112,11 +1122,7 @@ function PortfolioView({
 
           {/* Storage Mode Badge */}
           <Tooltip
-            title={
-              storageMode === 'backend'
-                ? 'Connected to local Node/SQLite backend — Limit orders, TP/SL, and liquidations run 24/7 on the server.'
-                : 'Standalone Browser Mode — Wallet stored in localStorage and trade history stored in IndexedDB.'
-            }
+            title="All virtual wallets, open positions, limit orders, TP/SL triggers, and trade journals are stored 100% in Backend SQLite DB (zero browser localStorage/IndexedDB cache) and run 24/7 even when the tab closes."
             arrow
           >
             <Box
@@ -1127,48 +1133,19 @@ function PortfolioView({
                 px: 1.1,
                 py: 0.35,
                 borderRadius: '99px',
-                bgcolor:
-                  storageMode === 'backend'
-                    ? 'rgba(0, 230, 118, 0.12)'
-                    : 'rgba(0, 229, 255, 0.1)',
-                border: `1px solid ${
-                  storageMode === 'backend'
-                    ? 'rgba(0, 230, 118, 0.35)'
-                    : 'rgba(0, 229, 255, 0.3)'
-                }`,
-                color: storageMode === 'backend' ? '#00e676' : '#00e5ff',
+                bgcolor: 'rgba(14, 203, 129, 0.12)',
+                border: '1px solid rgba(14, 203, 129, 0.35)',
+                color: '#0ECB81',
                 fontFamily: "'Space Grotesk', sans-serif",
-                fontWeight: 700,
+                fontWeight: 800,
                 fontSize: '0.68rem',
                 letterSpacing: '0.5px',
               }}
             >
               <StorageIcon sx={{ fontSize: 14 }} />
-              {storageMode === 'backend' ? '24/7 SQLITE SERVER' : 'BROWSER INDEXEDDB'}
+              24/7 BACKEND SQLITE DB (NO WEB CACHE)
             </Box>
           </Tooltip>
-
-          {storageMode === 'backend' && (
-            <Button
-              size="small"
-              variant={hasLocalDataToSync ? 'contained' : 'outlined'}
-              startIcon={<CloudSyncIcon sx={{ fontSize: 15 }} />}
-              disabled={isSyncing}
-              onClick={() => syncLocalToBackend().catch((e) => setWalletActionError(e.message))}
-              sx={{
-                py: 0.35,
-                px: 1.25,
-                fontSize: '0.72rem',
-                borderRadius: '99px',
-              }}
-            >
-              {isSyncing
-                ? 'Syncing…'
-                : hasLocalDataToSync
-                ? 'Sync Local → Server (Data Ready)'
-                : 'Sync Local → Server'}
-            </Button>
-          )}
 
           <Button
             size="small"
@@ -2025,12 +2002,17 @@ function PortfolioView({
               startIcon={<PersonAddAlt1Icon />}
               onClick={() => openAuthModal('register')}
               sx={{
-                py: 1.2,
-                fontWeight: 800,
+                py: 1.25,
+                fontWeight: 900,
                 letterSpacing: '0.4px',
+                background: 'linear-gradient(90deg, #F7A600 0%, #FFB800 100%)',
+                color: '#0B0E11',
+                '&:hover': {
+                  background: 'linear-gradient(90deg, #FFB800 0%, #FFD147 100%)',
+                },
               }}
             >
-              Create Virtual Account to Start Paper Trading ($0.00)
+              Sign Up / Log In to Start Paper Trading →
             </Button>
           ) : (
             <Button

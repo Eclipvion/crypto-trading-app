@@ -24,10 +24,6 @@ import { PROVIDER_CONFIG, buildBackendAuthHeaders } from '../services/providers/
 import { backendAdapter } from '../services/providers/backendProvider';
 import { getCachedScreenerIndicator } from '../services/screenerClient';
 
-const ALERTS_STORAGE_KEY = 'eclipvion_alerts_v1';
-const SOUND_STORAGE_KEY = 'eclipvion_alerts_sound_v1';
-const PUSH_STORAGE_KEY = 'eclipvion_alerts_push_v1';
-
 export const ALERT_CONDITION_META = {
   price_above: {
     label: 'Price Above ($)',
@@ -145,23 +141,11 @@ function normalizeAlertObj(raw) {
 }
 
 function loadSavedAlerts() {
-  try {
-    const raw = localStorage.getItem(ALERTS_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.map(normalizeAlertObj).filter(Boolean);
-  } catch (e) {
-    return [];
-  }
+  return [];
 }
 
-function saveAlertsToStorage(list) {
-  try {
-    localStorage.setItem(ALERTS_STORAGE_KEY, JSON.stringify(list));
-  } catch (e) {
-    // ignore storage quota errors
-  }
+function saveAlertsToStorage() {
+  // Zero browser localStorage cache — alerts live 100% in Backend SQLite DB
 }
 
 function urlBase64ToUint8Array(base64String) {
@@ -222,6 +206,7 @@ async function alertsBackendFetch(path, { method = 'GET', body } = {}) {
   try {
     const res = await fetch(`${PROVIDER_CONFIG.backend.httpBase}${path}`, {
       method,
+      cache: 'no-store',
       signal: controller.signal,
       headers: buildBackendAuthHeaders({
         Accept: 'application/json',
@@ -247,21 +232,8 @@ export function AlertsProvider({ children }) {
   const [vapidPublicKey, setVapidPublicKey] = useState('');
   const [pushServerEnabled, setPushServerEnabled] = useState(false);
   const [runtimeNote, setRuntimeNote] = useState('');
-  const [webPushSubscribed, setWebPushSubscribed] = useState(() => {
-    try {
-      return localStorage.getItem(PUSH_STORAGE_KEY) === 'true';
-    } catch (e) {
-      return false;
-    }
-  });
-  const [soundEnabled, setSoundEnabled] = useState(() => {
-    try {
-      const v = localStorage.getItem(SOUND_STORAGE_KEY);
-      return v === null ? true : v === 'true';
-    } catch (e) {
-      return true;
-    }
-  });
+  const [webPushSubscribed, setWebPushSubscribed] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(true);
   const [notificationPermission, setNotificationPermission] = useState(() =>
     typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
   );
@@ -284,11 +256,6 @@ export function AlertsProvider({ children }) {
 
   useEffect(() => {
     soundEnabledRef.current = soundEnabled;
-    try {
-      localStorage.setItem(SOUND_STORAGE_KEY, String(soundEnabled));
-    } catch (e) {
-      // ignore
-    }
   }, [soundEnabled]);
 
   useEffect(() => {
@@ -851,11 +818,6 @@ export function AlertsProvider({ children }) {
     });
 
     setWebPushSubscribed(true);
-    try {
-      localStorage.setItem(PUSH_STORAGE_KEY, 'true');
-    } catch (e) {
-      // ignore
-    }
 
     pushAlertToast({
       symbol: 'WEB PUSH',

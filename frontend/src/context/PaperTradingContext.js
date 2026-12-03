@@ -1,12 +1,10 @@
 /**
  * Paper Trading Simulator React Context (PaperTradingContext.js)
  *
- * - Consumes real market prices and symbol filters from useMarketStream()
- * - Automatically switches between BackendSyncDriver (24/7 SQLite Server + WS portfolio:events)
- *   when Tier-0 Backend Gateway is active, and LocalIndexedDbDriver (Browser IndexedDB + batched
- *   evaluatePriceTick) when running standalone.
- * - Computes live mark-to-market unrealizedPnlUsdt, roePct, and totalEquityUsdt on every tick.
- * - Surfaces real-time toast notifications on Limit fills, Take Profit, Stop Loss, and Liquidations.
+ * - 100% Backend SQLite Database Persistence (ZERO Browser IndexedDB / localStorage web cache)
+ * - Active while tab session (`sessionStorage`) is logged in; locks balance at $0.00 until signup/login
+ * - Open positions, resting limit orders, TP/SL, and liquidations KEEP RUNNING 24/7 in Backend SQLite DB
+ *   even when the user closes the browser tab or logs out!
  */
 import React, {
   createContext,
@@ -21,7 +19,6 @@ import { useMarketStream } from './MarketStreamContext';
 import { useAuth } from './AuthContext';
 import { backendAdapter } from '../services/providers/backendProvider';
 import {
-  localPaperDriver,
   backendPaperDriver,
   computeLivePortfolioSummary,
   DEFAULT_INITIAL_BALANCE,
@@ -73,12 +70,22 @@ function formatBackendWsNotification(msg) {
     if (!payload.message) return null;
   }
 
-  const symbol = payload.symbol || payload.order?.symbol || payload.position?.symbol || payload.trade?.symbol || '';
+  const symbol =
+    payload.symbol ||
+    payload.order?.symbol ||
+    payload.position?.symbol ||
+    payload.trade?.symbol ||
+    '';
   const side = String(
     payload.side || payload.order?.side || payload.position?.side || payload.trade?.side || ''
   ).toUpperCase();
   const price = Number(
-    payload.price ?? payload.exitPrice ?? payload.filledPrice ?? payload.trade?.exitPrice ?? payload.order?.filledPrice ?? 0
+    payload.price ??
+      payload.exitPrice ??
+      payload.filledPrice ??
+      payload.trade?.exitPrice ??
+      payload.order?.filledPrice ??
+      0
   );
   const pnl = payload.realizedPnlUsdt ?? payload.trade?.realizedPnlUsdt;
 
@@ -118,29 +125,20 @@ export function PaperTradingProvider({ children }) {
   const { tickersMap, availableCoins, activeProvider, connectionState } = useMarketStream();
   const { isAuthenticated, user: authUser, openAuthModal } = useAuth();
 
-  const [storageMode, setStorageMode] = useState('backend'); // 'local' | 'backend'
+  const storageMode = 'backend';
   const [baseWallet, setBaseWallet] = useState(LOCKED_ZERO_WALLET);
   const [rawOpenPositions, setRawOpenPositions] = useState([]);
   const [openOrders, setOpenOrders] = useState([]);
   const [journal, setJournal] = useState(INITIAL_JOURNAL);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isSyncing, setIsSyncing] = useState(false);
-  const [hasLocalDataToSync, setHasLocalDataToSync] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
   const [toastQueue, setToastQueue] = useState([]);
 
   const mountedRef = useRef(true);
   const tickersMapRef = useRef(tickersMap);
-  const storageModeRef = useRef(storageMode);
-  const evalBusyRef = useRef(false);
-  const lastPeriodicSnapRef = useRef(Date.now());
 
   useEffect(() => {
     tickersMapRef.current = tickersMap;
   }, [tickersMap]);
-
-  useEffect(() => {
-    storageModeRef.current = storageMode;
-  }, [storageMode]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -189,26 +187,10 @@ export function PaperTradingProvider({ children }) {
     setToastQueue((prev) => prev.slice(1));
   }, []);
 
-  const checkLocalSyncCandidate = useCallback(async () => {
-    try {
-      const bundle = await localPaperDriver.exportLocalBundle(tickersMapRef.current);
-      const hasActivity =
-        bundle.openPositions.length > 0 ||
-        bundle.openOrders.length > 0 ||
-        bundle.trades.length > 0 ||
-        Math.abs(bundle.wallet.balanceUsdt - DEFAULT_INITIAL_BALANCE) > 0.01;
-      if (mountedRef.current) {
-        setHasLocalDataToSync(hasActivity);
-      }
-    } catch (e) {
-      // ignore
-    }
-  }, []);
-
-  const loadFromDriver = useCallback(async (driver) => {
+  const loadFromBackendDb = useCallback(async () => {
     const [summaryRes, journalRes] = await Promise.all([
-      driver.getSummary(tickersMapRef.current),
-      driver.getJournal(),
+      backendPaperDriver.getSummary(tickersMapRef.current),
+      backendPaperDriver.getJournal(),
     ]);
     if (!mountedRef.current) return;
     setBaseWallet(summaryRes.wallet);
@@ -217,57 +199,33 @@ export function PaperTradingProvider({ children }) {
     setJournal(journalRes);
   }, []);
 
-  // Detect Backend Gateway availability vs Local IndexedDB mode
-  const isBackendProviderActive = useMemo(
-    () => Boolean(activeProvider && String(activeProvider).toUpperCase().startsWith('BACKEND')),
-    [activeProvider]
-  );
-
   useEffect(() => {
     let cancelled = false;
 
-    async function syncActiveDriver() {
+    async function syncBackendAccountState() {
       if (!isAuthenticated) {
         if (cancelled || !mountedRef.current) return;
-        setStorageMode(isBackendProviderActive ? 'backend' : 'local');
         setBaseWallet({ ...LOCKED_ZERO_WALLET, updatedAt: Date.now() });
         setRawOpenPositions([]);
         setOpenOrders([]);
         setJournal(INITIAL_JOURNAL);
-        setHasLocalDataToSync(false);
         setIsLoading(false);
         return;
       }
 
+      setIsLoading(true);
       try {
         const [summaryRes, journalRes] = await Promise.all([
           backendPaperDriver.getSummary(tickersMapRef.current),
           backendPaperDriver.getJournal(),
         ]);
         if (cancelled || !mountedRef.current) return;
-        setStorageMode('backend');
         setBaseWallet(summaryRes.wallet);
         setRawOpenPositions(summaryRes.openPositions || []);
         setOpenOrders(summaryRes.openOrders || []);
         setJournal(journalRes);
-        setIsLoading(false);
-        checkLocalSyncCandidate();
-        return;
-      } catch (err) {
-        // Fallback to local driver only if backend is unreachable while authenticated
-      }
-
-      try {
-        const [summaryRes, journalRes] = await Promise.all([
-          localPaperDriver.getSummary(tickersMapRef.current),
-          localPaperDriver.getJournal(),
-        ]);
-        if (cancelled || !mountedRef.current) return;
-        setStorageMode('local');
-        setBaseWallet(summaryRes.wallet);
-        setRawOpenPositions(summaryRes.openPositions || []);
-        setOpenOrders(summaryRes.openOrders || []);
-        setJournal(journalRes);
+      } catch (_err) {
+        // Keep current in-memory state on transient network hiccup
       } finally {
         if (!cancelled && mountedRef.current) {
           setIsLoading(false);
@@ -275,10 +233,10 @@ export function PaperTradingProvider({ children }) {
       }
     }
 
-    syncActiveDriver();
+    syncBackendAccountState();
 
     const handleAuthChanged = () => {
-      syncActiveDriver();
+      syncBackendAccountState();
     };
     if (typeof window !== 'undefined') {
       window.addEventListener('eclipvion:auth-changed', handleAuthChanged);
@@ -290,7 +248,7 @@ export function PaperTradingProvider({ children }) {
         window.removeEventListener('eclipvion:auth-changed', handleAuthChanged);
       }
     };
-  }, [isAuthenticated, authUser?.id, isBackendProviderActive, checkLocalSyncCandidate]);
+  }, [isAuthenticated, authUser?.id]);
 
   const refreshPortfolio = useCallback(async () => {
     if (!isAuthenticated) {
@@ -300,21 +258,16 @@ export function PaperTradingProvider({ children }) {
       setJournal(INITIAL_JOURNAL);
       return;
     }
-    const activeDriver =
-      storageModeRef.current === 'backend' ? backendPaperDriver : localPaperDriver;
     try {
-      await loadFromDriver(activeDriver);
-    } catch (err) {
-      if (storageModeRef.current === 'backend') {
-        setStorageMode('local');
-        await loadFromDriver(localPaperDriver);
-      }
+      await loadFromBackendDb();
+    } catch (_err) {
+      // ignore transient poll error
     }
-  }, [isAuthenticated, loadFromDriver]);
+  }, [isAuthenticated, loadFromBackendDb]);
 
-  // Subscribe to backend WebSocket 'portfolio:events' when in backend mode
+  // Subscribe to live 24/7 Backend SQLite 'portfolio:events' WebSocket updates
   useEffect(() => {
-    if (!isAuthenticated || storageMode !== 'backend') return undefined;
+    if (!isAuthenticated) return undefined;
 
     const unsubscribe = backendAdapter.subscribeChannel('portfolio:events', (msg) => {
       if (!mountedRef.current) return;
@@ -326,7 +279,7 @@ export function PaperTradingProvider({ children }) {
     });
 
     const safetyPoll = setInterval(() => {
-      if (mountedRef.current && storageModeRef.current === 'backend') {
+      if (mountedRef.current) {
         refreshPortfolio();
       }
     }, 15000);
@@ -335,46 +288,7 @@ export function PaperTradingProvider({ children }) {
       unsubscribe();
       clearInterval(safetyPoll);
     };
-  }, [isAuthenticated, storageMode, pushToast, refreshPortfolio]);
-
-  // Central Batched Price Evaluator in Local Mode (triggers Limit fills, TP, SL, Liquidations)
-  useEffect(() => {
-    if (!isAuthenticated || storageMode !== 'local') return;
-    if (!tickersMap || Object.keys(tickersMap).length === 0) return;
-    if (evalBusyRef.current) return;
-
-    evalBusyRef.current = true;
-    localPaperDriver
-      .evaluatePriceTick(tickersMap, coinsBySymbolRef.current)
-      .then(async ({ events, changed }) => {
-        if (!mountedRef.current) return;
-        if (changed) {
-          await loadFromDriver(localPaperDriver);
-          if (Array.isArray(events)) {
-            events.forEach((evt) => pushToast(evt));
-          }
-          lastPeriodicSnapRef.current = Date.now();
-          return;
-        }
-
-        // Record periodic mark-to-market snapshot every 30s when open positions exist
-        if (
-          rawOpenPositions.length > 0 &&
-          Date.now() - lastPeriodicSnapRef.current >= 30000
-        ) {
-          lastPeriodicSnapRef.current = Date.now();
-          await localPaperDriver.recordEquitySnapshot('MARK_TO_MARKET', tickersMap);
-          if (mountedRef.current) {
-            const nextJournal = await localPaperDriver.getJournal();
-            if (mountedRef.current) setJournal(nextJournal);
-          }
-        }
-      })
-      .catch(() => {})
-      .finally(() => {
-        evalBusyRef.current = false;
-      });
-  }, [isAuthenticated, tickersMap, storageMode, rawOpenPositions.length, loadFromDriver, pushToast]);
+  }, [isAuthenticated, pushToast, refreshPortfolio]);
 
   // Real-time Mark-to-Market Wallet & Open Positions computation on every price tick
   const livePortfolio = useMemo(
@@ -408,157 +322,127 @@ export function PaperTradingProvider({ children }) {
     return [...baseCurve, livePoint];
   }, [journal.equityCurve, livePortfolio.wallet]);
 
-  // ─── User Actions (Routed through Active Storage Driver) ─────────────────────
-
-  const getActiveDriver = useCallback(
-    () => (storageModeRef.current === 'backend' ? backendPaperDriver : localPaperDriver),
-    []
-  );
-
   const ensureAccountUnlocked = useCallback(() => {
     if (!isAuthenticated) {
       openAuthModal('register');
-      throw new Error(
-        'Create or Sign In to your Virtual Account to unlock Paper Trading ($0.00 until account activation).'
-      );
+      throw new Error('Sign Up or Sign In to start your Eclipvion Paper Trading session.');
     }
   }, [isAuthenticated, openAuthModal]);
 
   const placePaperOrder = useCallback(
     async (orderParams) => {
       ensureAccountUnlocked();
-      const driver = getActiveDriver();
-      const result = await driver.placeOrder(orderParams, {
+      const result = await backendPaperDriver.placeOrder(orderParams, {
         tickersMap: tickersMapRef.current,
         coinsBySymbol: coinsBySymbolRef.current,
       });
-      await loadFromDriver(driver);
+      await loadFromBackendDb();
       if (result?.event) {
         pushToast(result.event);
       }
       return result;
     },
-    [ensureAccountUnlocked, getActiveDriver, loadFromDriver, pushToast]
+    [ensureAccountUnlocked, loadFromBackendDb, pushToast]
   );
 
   const cancelPaperOrder = useCallback(
     async (orderId) => {
       ensureAccountUnlocked();
-      const driver = getActiveDriver();
-      const res = await driver.cancelOrder(orderId);
-      await loadFromDriver(driver);
+      const res = await backendPaperDriver.cancelOrder(orderId);
+      await loadFromBackendDb();
       pushToast({
         severity: 'info',
         type: 'ORDER_CANCELLED',
-        message: 'Pending limit order cancelled and locked margin released',
+        message: 'Pending limit order cancelled in Backend SQLite DB',
       });
       return res;
     },
-    [ensureAccountUnlocked, getActiveDriver, loadFromDriver, pushToast]
+    [ensureAccountUnlocked, loadFromBackendDb, pushToast]
   );
 
   const updatePositionTpSl = useCallback(
     async (positionId, tpSlPayload) => {
       ensureAccountUnlocked();
-      const driver = getActiveDriver();
-      const res = await driver.updatePositionTpSl(positionId, tpSlPayload, {
+      const res = await backendPaperDriver.updatePositionTpSl(positionId, tpSlPayload, {
         tickersMap: tickersMapRef.current,
         coinsBySymbol: coinsBySymbolRef.current,
       });
-      await loadFromDriver(driver);
+      await loadFromBackendDb();
       pushToast({
         severity: 'success',
         type: 'TPSL_UPDATED',
-        message: 'Position Take Profit / Stop Loss triggers updated',
+        message: '24/7 Server TP / SL triggers saved in Backend SQLite DB',
       });
       return res;
     },
-    [ensureAccountUnlocked, getActiveDriver, loadFromDriver, pushToast]
+    [ensureAccountUnlocked, loadFromBackendDb, pushToast]
   );
 
   const closePaperPosition = useCallback(
     async (positionId, fraction = 1) => {
       ensureAccountUnlocked();
-      const driver = getActiveDriver();
-      const res = await driver.closePosition(positionId, fraction, {
+      const res = await backendPaperDriver.closePosition(positionId, fraction, {
         tickersMap: tickersMapRef.current,
         coinsBySymbol: coinsBySymbolRef.current,
       });
-      await loadFromDriver(driver);
+      await loadFromBackendDb();
       if (res?.event) {
         pushToast(res.event);
       }
       return res;
     },
-    [ensureAccountUnlocked, getActiveDriver, loadFromDriver, pushToast]
+    [ensureAccountUnlocked, loadFromBackendDb, pushToast]
   );
 
   const resetPaperWallet = useCallback(
     async (initialBalanceUsdt = DEFAULT_INITIAL_BALANCE) => {
       ensureAccountUnlocked();
-      const driver = getActiveDriver();
-      const res = await driver.resetWallet(initialBalanceUsdt);
-      await loadFromDriver(driver);
+      const res = await backendPaperDriver.resetWallet(initialBalanceUsdt);
+      await loadFromBackendDb();
       pushToast({
         severity: 'info',
         type: 'WALLET_RESET',
-        message: `Paper Simulator wallet reset to $${Number(initialBalanceUsdt).toLocaleString()} USDT`,
+        message: `Virtual Account reset to $${Number(initialBalanceUsdt).toLocaleString()} USDT in SQLite DB`,
       });
       return res;
     },
-    [ensureAccountUnlocked, getActiveDriver, loadFromDriver, pushToast]
+    [ensureAccountUnlocked, loadFromBackendDb, pushToast]
   );
 
   const topUpPaperWallet = useCallback(
     async (amountUsdt) => {
       ensureAccountUnlocked();
-      const driver = getActiveDriver();
-      const res = await driver.topUpWallet(amountUsdt);
-      await loadFromDriver(driver);
+      const res = await backendPaperDriver.topUpWallet(amountUsdt);
+      await loadFromBackendDb();
       pushToast({
         severity: 'success',
         type: 'WALLET_TOPUP',
-        message: `Added +$${Number(amountUsdt).toLocaleString()} virtual USDT to Paper Wallet`,
+        message: `Added +$${Number(amountUsdt).toLocaleString()} USDT to SQLite Virtual Wallet`,
       });
       return res;
     },
-    [ensureAccountUnlocked, getActiveDriver, loadFromDriver, pushToast]
+    [ensureAccountUnlocked, loadFromBackendDb, pushToast]
   );
 
   const updatePaperFees = useCallback(
     async (feesPayload) => {
       ensureAccountUnlocked();
-      const driver = getActiveDriver();
-      const res = await driver.updateFees(feesPayload);
-      await loadFromDriver(driver);
+      const res = await backendPaperDriver.updateFees(feesPayload);
+      await loadFromBackendDb();
       pushToast({
         severity: 'success',
         type: 'FEES_UPDATED',
-        message: 'Simulated fee schedule updated',
+        message: 'Simulated fee schedule saved to SQLite DB',
       });
       return res;
     },
-    [ensureAccountUnlocked, getActiveDriver, loadFromDriver, pushToast]
+    [ensureAccountUnlocked, loadFromBackendDb, pushToast]
   );
 
   const syncLocalToBackend = useCallback(async () => {
-    setIsSyncing(true);
-    try {
-      const res = await backendPaperDriver.syncLocalToBackend(tickersMapRef.current);
-      await loadFromDriver(backendPaperDriver);
-      setHasLocalDataToSync(false);
-      pushToast({
-        severity: 'success',
-        type: 'LOCAL_SYNCED',
-        message: 'Local browser paper-trading portfolio synced to 24/7 SQLite server',
-      });
-      return res;
-    } finally {
-      if (mountedRef.current) {
-        setIsSyncing(false);
-      }
-    }
-  }, [loadFromDriver, pushToast]);
+    await refreshPortfolio();
+    return { ok: true };
+  }, [refreshPortfolio]);
 
   const activeToast = toastQueue.length > 0 ? toastQueue[0] : null;
 
@@ -568,8 +452,8 @@ export function PaperTradingProvider({ children }) {
       isAccountActive: isAuthenticated,
       storageMode,
       isLoading,
-      isSyncing,
-      hasLocalDataToSync,
+      isSyncing: false,
+      hasLocalDataToSync: false,
       connectionState,
       activeProvider,
       wallet: livePortfolio.wallet,
@@ -597,8 +481,6 @@ export function PaperTradingProvider({ children }) {
       isAuthenticated,
       storageMode,
       isLoading,
-      isSyncing,
-      hasLocalDataToSync,
       connectionState,
       activeProvider,
       livePortfolio.wallet,
