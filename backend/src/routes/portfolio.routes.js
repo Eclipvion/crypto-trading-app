@@ -4,11 +4,14 @@ function createPortfolioRouter({ paperTradeEngine, upstreamManager }) {
   const router = express.Router();
 
   // GET /api/v1/portfolio/summary
-  router.get('/summary', (_req, res, next) => {
+  router.get('/summary', (req, res, next) => {
     try {
-      const summary = paperTradeEngine.getSummary();
+      const userId = req.userId || 'default';
+      const summary = paperTradeEngine.getSummary(userId);
       return res.json({
         ok: true,
+        userId,
+        user: req.user || null,
         ...summary,
         summary,
         data: summary,
@@ -21,7 +24,11 @@ function createPortfolioRouter({ paperTradeEngine, upstreamManager }) {
   // POST /api/v1/portfolio/wallet/reset
   router.post('/wallet/reset', (req, res, next) => {
     try {
-      const summary = paperTradeEngine.resetWallet(req.body || {});
+      const userId = req.userId || 'default';
+      const summary = paperTradeEngine.resetWallet({
+        ...(req.body || {}),
+        userId,
+      });
       return res.json({
         ok: true,
         wallet: summary.wallet,
@@ -36,7 +43,11 @@ function createPortfolioRouter({ paperTradeEngine, upstreamManager }) {
   // POST /api/v1/portfolio/wallet/topup
   router.post('/wallet/topup', (req, res, next) => {
     try {
-      const summary = paperTradeEngine.topUpWallet(req.body || {});
+      const userId = req.userId || 'default';
+      const summary = paperTradeEngine.topUpWallet({
+        ...(req.body || {}),
+        userId,
+      });
       return res.json({
         ok: true,
         wallet: summary.wallet,
@@ -51,7 +62,8 @@ function createPortfolioRouter({ paperTradeEngine, upstreamManager }) {
   // PATCH /api/v1/portfolio/wallet/fees
   router.patch('/wallet/fees', (req, res, next) => {
     try {
-      const wallet = paperTradeEngine.updateFeeRates(req.body || {});
+      const userId = req.userId || 'default';
+      const wallet = paperTradeEngine.updateFeeRates(req.body || {}, userId);
       return res.json({
         ok: true,
         wallet,
@@ -65,6 +77,7 @@ function createPortfolioRouter({ paperTradeEngine, upstreamManager }) {
   // POST /api/v1/portfolio/orders
   router.post('/orders', async (req, res, next) => {
     try {
+      const userId = req.userId || 'default';
       const body = req.body || {};
       if (
         upstreamManager &&
@@ -75,7 +88,10 @@ function createPortfolioRouter({ paperTradeEngine, upstreamManager }) {
         await upstreamManager.getTicker(body.symbol).catch(() => null);
       }
 
-      const result = paperTradeEngine.placeOrder(body);
+      const result = paperTradeEngine.placeOrder({
+        ...body,
+        userId,
+      });
       return res.status(201).json({
         ok: true,
         ...result,
@@ -89,7 +105,8 @@ function createPortfolioRouter({ paperTradeEngine, upstreamManager }) {
   // DELETE /api/v1/portfolio/orders/:id
   router.delete('/orders/:id', (req, res, next) => {
     try {
-      const result = paperTradeEngine.cancelOrder(req.params.id);
+      const userId = req.userId || 'default';
+      const result = paperTradeEngine.cancelOrder(req.params.id, userId);
       return res.json({
         ok: true,
         ...result,
@@ -103,7 +120,12 @@ function createPortfolioRouter({ paperTradeEngine, upstreamManager }) {
   // PATCH /api/v1/portfolio/positions/:id
   router.patch('/positions/:id', (req, res, next) => {
     try {
-      const result = paperTradeEngine.updatePositionTpSl(req.params.id, req.body || {});
+      const userId = req.userId || 'default';
+      const result = paperTradeEngine.updatePositionTpSl(
+        req.params.id,
+        req.body || {},
+        userId
+      );
       return res.json({
         ok: true,
         ...result,
@@ -117,6 +139,7 @@ function createPortfolioRouter({ paperTradeEngine, upstreamManager }) {
   // POST /api/v1/portfolio/positions/:id/close
   router.post('/positions/:id/close', async (req, res, next) => {
     try {
+      const userId = req.userId || 'default';
       const body = req.body || {};
       let fraction = body.fraction;
       if (fraction === undefined && body.percentage !== undefined) {
@@ -132,6 +155,7 @@ function createPortfolioRouter({ paperTradeEngine, upstreamManager }) {
 
       const result = paperTradeEngine.closePosition(req.params.id, {
         fraction: fraction !== undefined ? fraction : 1,
+        userId,
       });
       return res.json({
         ok: true,
@@ -146,12 +170,13 @@ function createPortfolioRouter({ paperTradeEngine, upstreamManager }) {
   // GET /api/v1/portfolio/journal?format=json|csv
   router.get('/journal', (req, res, next) => {
     try {
+      const userId = req.userId || 'default';
       const format = String(req.query.format || 'json')
         .toLowerCase()
         .trim();
 
       if (format === 'csv') {
-        const csv = paperTradeEngine.exportCsv();
+        const csv = paperTradeEngine.exportCsv(userId);
         res.setHeader('Content-Type', 'text/csv; charset=utf-8');
         res.setHeader(
           'Content-Disposition',
@@ -160,7 +185,7 @@ function createPortfolioRouter({ paperTradeEngine, upstreamManager }) {
         return res.status(200).send(csv);
       }
 
-      const journal = paperTradeEngine.getJournal();
+      const journal = paperTradeEngine.getJournal(userId);
       return res.json({
         ok: true,
         ...journal,

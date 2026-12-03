@@ -4,11 +4,12 @@ function createAlertsRouter({ alertPushService }) {
   const router = express.Router();
 
   // GET /api/v1/alerts/vapid-public-key
-  router.get('/vapid-public-key', (_req, res, next) => {
+  router.get('/vapid-public-key', (req, res, next) => {
     try {
+      const userId = req.userId || 'default';
       return res.json({
         ok: true,
-        ...alertPushService.getStatus(),
+        ...alertPushService.getStatus(userId),
       });
     } catch (err) {
       return next(err);
@@ -18,15 +19,16 @@ function createAlertsRouter({ alertPushService }) {
   // POST /api/v1/alerts/push-subscribe (must be declared before /:id routes)
   router.post('/push-subscribe', (req, res, next) => {
     try {
+      const userId = req.userId || 'default';
       const rawSub =
         req.body && typeof req.body === 'object' && req.body.subscription
           ? req.body.subscription
           : req.body;
-      const subscription = alertPushService.savePushSubscription(rawSub || {});
+      const subscription = alertPushService.savePushSubscription(rawSub || {}, userId);
       return res.json({
         ok: true,
         subscription,
-        ...alertPushService.getStatus(),
+        ...alertPushService.getStatus(userId),
       });
     } catch (err) {
       return next(err);
@@ -36,13 +38,14 @@ function createAlertsRouter({ alertPushService }) {
   // DELETE /api/v1/alerts/push-subscribe (must be declared before /:id routes)
   router.delete('/push-subscribe', (req, res, next) => {
     try {
+      const userId = req.userId || 'default';
       const endpoint = req.body?.endpoint || req.query?.endpoint;
       const removed = alertPushService.removePushSubscription(endpoint);
       return res.json({
         ok: true,
         removed,
         endpoint,
-        ...alertPushService.getStatus(),
+        ...alertPushService.getStatus(userId),
       });
     } catch (err) {
       return next(err);
@@ -50,14 +53,15 @@ function createAlertsRouter({ alertPushService }) {
   });
 
   // GET /api/v1/alerts
-  router.get('/', (_req, res, next) => {
+  router.get('/', (req, res, next) => {
     try {
-      const alerts = alertPushService.listAlerts();
+      const userId = req.userId || 'default';
+      const alerts = alertPushService.listAlerts({ userId });
       return res.json({
         ok: true,
         alerts,
         data: alerts,
-        ...alertPushService.getStatus(),
+        ...alertPushService.getStatus(userId),
       });
     } catch (err) {
       return next(err);
@@ -67,7 +71,8 @@ function createAlertsRouter({ alertPushService }) {
   // POST /api/v1/alerts
   router.post('/', (req, res, next) => {
     try {
-      const alert = alertPushService.createAlert(req.body || {});
+      const userId = req.userId || 'default';
+      const alert = alertPushService.createAlert(req.body || {}, userId);
       return res.status(201).json({
         ok: true,
         alert,
@@ -81,7 +86,8 @@ function createAlertsRouter({ alertPushService }) {
   // PATCH /api/v1/alerts/:id
   router.patch('/:id', (req, res, next) => {
     try {
-      const alert = alertPushService.updateAlert(req.params.id, req.body || {});
+      const userId = req.userId || 'default';
+      const alert = alertPushService.updateAlert(req.params.id, req.body || {}, userId);
       return res.json({
         ok: true,
         alert,
@@ -95,7 +101,8 @@ function createAlertsRouter({ alertPushService }) {
   // DELETE /api/v1/alerts/:id
   router.delete('/:id', (req, res, next) => {
     try {
-      const deleted = alertPushService.deleteAlert(req.params.id);
+      const userId = req.userId || 'default';
+      const deleted = alertPushService.deleteAlert(req.params.id, userId);
       if (!deleted) {
         return res.status(404).json({
           ok: false,

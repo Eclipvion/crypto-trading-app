@@ -17,6 +17,7 @@ const { createSqliteDb } = require('./db/sqlite');
 const { createPaperTradeEngine } = require('./services/paperTrade.engine');
 const { createScreenerService } = require('./services/screener.service');
 const { createAlertPushService } = require('./services/alertPush.service');
+const { createAuthService } = require('./services/auth.service');
 const { createRateLimiter, createApiTokenAuth } = require('./middleware/security');
 const { createApiGateway } = require('./gateway/apiGateway');
 const { createClientHub } = require('./ws/clientHub');
@@ -26,6 +27,8 @@ const { createPortfolioRouter } = require('./routes/portfolio.routes');
 const { createSyncRouter } = require('./routes/sync.routes');
 const { createScreenerRouter } = require('./routes/screener.routes');
 const { createAlertsRouter } = require('./routes/alerts.routes');
+const { createAuthRouter } = require('./routes/auth.routes');
+const { createAccountRouter } = require('./routes/account.routes');
 
 function buildCorsOptions(corsOrigin = env.CORS_ORIGIN) {
   if (!corsOrigin || corsOrigin === '*') {
@@ -78,6 +81,15 @@ function createApp(options = {}) {
       taThrottleMs: options.alertTaThrottleMs,
       passiveTickEvaluation: options.passiveTickEvaluation,
     });
+  const authService =
+    options.authService ||
+    createAuthService({
+      sqliteDb,
+      otpTtlMs: options.otpTtlMs,
+      otpMaxAttempts: options.otpMaxAttempts,
+      otpResendCooldownMs: options.otpResendCooldownMs,
+      silentOtpConsole: options.silentOtpConsole,
+    });
   const apiGateway =
     options.apiGateway ||
     createApiGateway({
@@ -127,12 +139,30 @@ function createApp(options = {}) {
   app.locals.paperTradeEngine = paperTradeEngine;
   app.locals.screenerService = screenerService;
   app.locals.alertPushService = alertPushService;
+  app.locals.authService = authService;
   app.locals.apiGateway = apiGateway;
 
   app.use('/api/v1/gateway', apiGateway.createRouter());
 
   app.use(
+    '/api/v1/auth',
+    createAuthRouter({
+      authService,
+      paperTradeEngine,
+    })
+  );
+  app.use(
+    '/api/v1/account',
+    authService.attachAuthSession,
+    createAccountRouter({
+      sqliteDb,
+      paperTradeEngine,
+      authService,
+    })
+  );
+  app.use(
     '/api/v1/portfolio',
+    authService.attachAuthSession,
     createPortfolioRouter({
       paperTradeEngine,
       upstreamManager,
@@ -140,6 +170,7 @@ function createApp(options = {}) {
   );
   app.use(
     '/api/v1/sync',
+    authService.attachAuthSession,
     createSyncRouter({
       sqliteDb,
       paperTradeEngine,
@@ -162,6 +193,7 @@ function createApp(options = {}) {
   );
   app.use(
     '/api/v1/alerts',
+    authService.attachAuthSession,
     createAlertsRouter({
       alertPushService,
     })
@@ -189,8 +221,16 @@ function createApp(options = {}) {
       err?.status && err.status >= 400 && err.status < 600 ? Number(err.status) : 502;
     res.status(status).json({
       ok: false,
+      code: err?.code || undefined,
       error: err && err.message ? err.message : 'Internal server error',
       provider: err?.provider || undefined,
+      verificationRequired: err?.verificationRequired || undefined,
+      email: err?.email || undefined,
+      username: err?.username || undefined,
+      expiresAt: err?.expiresAt || undefined,
+      dispatchMode: err?.dispatchMode || undefined,
+      verificationPreviewCode: err?.verificationPreviewCode || undefined,
+      retryAfterSec: err?.retryAfterSec || undefined,
     });
   });
 
@@ -245,6 +285,15 @@ function createServer(options = {}) {
       taThrottleMs: options.alertTaThrottleMs,
       passiveTickEvaluation: options.passiveTickEvaluation,
     });
+  const authService =
+    options.authService ||
+    createAuthService({
+      sqliteDb,
+      otpTtlMs: options.otpTtlMs,
+      otpMaxAttempts: options.otpMaxAttempts,
+      otpResendCooldownMs: options.otpResendCooldownMs,
+      silentOtpConsole: options.silentOtpConsole,
+    });
   const apiGateway =
     options.apiGateway ||
     createApiGateway({
@@ -271,6 +320,7 @@ function createServer(options = {}) {
     paperTradeEngine,
     screenerService,
     alertPushService,
+    authService,
     apiGateway,
   });
 
@@ -282,6 +332,7 @@ function createServer(options = {}) {
     tradesBufferService,
     paperTradeEngine,
     alertPushService,
+    authService,
     path: '/ws',
     batchIntervalMs: options.batchIntervalMs || env.TICKER_BATCH_INTERVAL_MS,
     intelBatchIntervalMs: options.intelBatchIntervalMs || 250,
@@ -383,6 +434,7 @@ function createServer(options = {}) {
     paperTradeEngine,
     screenerService,
     alertPushService,
+    authService,
     apiGateway,
     listen,
     close,

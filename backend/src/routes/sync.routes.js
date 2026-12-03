@@ -9,19 +9,38 @@ function makeImportId(prefix) {
   return `${prefix}_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
 }
 
-function readPreferencesMap(db) {
-  const rows = db.prepare('SELECT key, value_json, updated_at FROM user_preferences ORDER BY key ASC').all();
+function buildScopedPrefKey(userId, key) {
+  const uid = String(userId || 'default').trim() || 'default';
+  return uid === 'default' ? key : `${uid}::${key}`;
+}
+
+function readPreferencesMap(db, userId = 'default') {
+  const uid = String(userId || 'default').trim() || 'default';
+  const rows = db
+    .prepare('SELECT key, value_json, updated_at FROM user_preferences ORDER BY key ASC')
+    .all();
   const preferences = {};
   let latestUpdatedAt = 0;
+  const prefix = `${uid}::`;
 
   for (const row of rows) {
+    let exposedKey = null;
+    if (uid === 'default') {
+      if (!row.key.includes('::')) {
+        exposedKey = row.key;
+      }
+    } else if (row.key.startsWith(prefix)) {
+      exposedKey = row.key.slice(prefix.length);
+    }
+
+    if (!exposedKey) continue;
     if (row.updated_at > latestUpdatedAt) {
       latestUpdatedAt = row.updated_at;
     }
     try {
-      preferences[row.key] = JSON.parse(row.value_json);
+      preferences[exposedKey] = JSON.parse(row.value_json);
     } catch (_err) {
-      preferences[row.key] = row.value_json;
+      preferences[exposedKey] = row.value_json;
     }
   }
 
@@ -41,9 +60,10 @@ function createSyncRouter({ sqliteDb, paperTradeEngine, alertPushService = null 
   `);
 
   // GET /api/v1/sync/preferences
-  router.get('/preferences', (_req, res, next) => {
+  router.get('/preferences', (req, res, next) => {
     try {
-      const { preferences, updatedAt } = readPreferencesMap(db);
+      const userId = req.userId || 'default';
+      const { preferences, updatedAt } = readPreferencesMap(db, userId);
       return res.json({
         ok: true,
         preferences,
@@ -58,8 +78,9 @@ function createSyncRouter({ sqliteDb, paperTradeEngine, alertPushService = null 
   // PUT /api/v1/sync/preferences/:key
   router.put('/preferences/:key', (req, res, next) => {
     try {
+      const userId = req.userId || 'default';
       const key = String(req.params.key || '').trim();
-      if (!key || key.length > 128) {
+      if (!key || key.length > 128 || key.includes('::')) {
         throw new PaperTradeError('Valid preference key (1-128 chars) is required', 400);
       }
 
@@ -74,7 +95,8 @@ function createSyncRouter({ sqliteDb, paperTradeEngine, alertPushService = null 
       }
 
       const now = Date.now();
-      upsertPrefStmt.run(key, JSON.stringify(value), now);
+      const scopedKey = buildScopedPrefKey(userId, key);
+      upsertPrefStmt.run(scopedKey, JSON.stringify(value), now);
 
       return res.json({
         ok: true,
@@ -90,6 +112,7 @@ function createSyncRouter({ sqliteDb, paperTradeEngine, alertPushService = null 
   // POST /api/v1/sync/import-local
   router.post('/import-local', (req, res, next) => {
     try {
+      const userId = req.userId || 'default';
       const payload = req.body;
       if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
         throw new PaperTradeError('Import payload must be a JSON object', 400);
@@ -99,6 +122,7 @@ function createSyncRouter({ sqliteDb, paperTradeEngine, alertPushService = null 
 
       const runImportTx = sqliteDb.transaction(() => {
         const now = Date.now();
+        sqliteDb.ensureUserWallet(userId, DEFAULT_WALLET.initialBalanceUsdt);
         const counts = {
           wallet: false,
           openPositions: 0,
@@ -155,7 +179,7 @@ function createSyncRouter({ sqliteDb, paperTradeEngine, alertPushService = null 
                 futures_maker_fee_rate = ?,
                 futures_taker_fee_rate = ?,
                 updated_at = ?
-            WHERE id = 'default'
+            WHERE id = ?
           `).run(
             balanceUsdt,
             initialBalanceUsdt,
@@ -167,7 +191,8 @@ function createSyncRouter({ sqliteDb, paperTradeEngine, alertPushService = null 
             Number.isFinite(futuresTakerFeeRate) && futuresTakerFeeRate >= 0
               ? futuresTakerFeeRate
               : DEFAULT_WALLET.futuresTakerFeeRate,
-            now
+            now,
+            userId
           );
           counts.wallet = true;
         }
@@ -178,15 +203,15 @@ function createSyncRouter({ sqliteDb, paperTradeEngine, alertPushService = null 
             throw new PaperTradeError('openOrders must be an array', 400);
           }
           if (replaceExisting) {
-            db.prepare("DELETE FROM orders WHERE status = 'open'").run();
+            db.prepare("DELETE FROM orders WHERE user_id = ? AND status = 'open'").run(userId);
           }
 
           const insertOrd = db.prepare(`
             INSERT OR REPLACE INTO orders (
-              id, symbol, market_type, side, order_type, price, quantity,
+              id, user_id, symbol, market_type, side, order_type, price, quantity,
               locked_margin_usdt, leverage, tp_price, sl_price, status,
               fee_usdt, reject_reason, created_at, filled_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           `);
 
           for (const ord of payload.openOrders) {
@@ -207,8 +232,11 @@ function createSyncRouter({ sqliteDb, paperTradeEngine, alertPushService = null 
               ord.lockedMarginUsdt ?? ord.locked_margin_usdt ?? (price * quantity) / leverage
             );
 
+            const ordId =
+              userId === 'default' && ord.id ? String(ord.id) : makeImportId('ord');
             insertOrd.run(
-              String(ord.id || makeImportId('ord')),
+              ordId,
+              userId,
               symbol,
               marketType,
               side,
@@ -235,15 +263,15 @@ function createSyncRouter({ sqliteDb, paperTradeEngine, alertPushService = null 
             throw new PaperTradeError('openPositions must be an array', 400);
           }
           if (replaceExisting) {
-            db.prepare("DELETE FROM positions WHERE status = 'open'").run();
+            db.prepare("DELETE FROM positions WHERE user_id = ? AND status = 'open'").run(userId);
           }
 
           const insertPos = db.prepare(`
             INSERT OR REPLACE INTO positions (
-              id, symbol, market_type, side, entry_price, quantity, margin_usdt,
+              id, user_id, symbol, market_type, side, entry_price, quantity, margin_usdt,
               leverage, liq_price, tp_price, sl_price, realized_pnl,
               funding_paid_usdt, last_funding_time, status, opened_at, closed_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           `);
 
           for (const pos of payload.openPositions) {
@@ -284,8 +312,11 @@ function createSyncRouter({ sqliteDb, paperTradeEngine, alertPushService = null 
                     tickSize: filters.tickSize,
                   });
 
+            const posId =
+              userId === 'default' && pos.id ? String(pos.id) : makeImportId('pos');
             insertPos.run(
-              String(pos.id || makeImportId('pos')),
+              posId,
+              userId,
               symbol,
               marketType,
               side,
@@ -315,14 +346,14 @@ function createSyncRouter({ sqliteDb, paperTradeEngine, alertPushService = null 
             throw new PaperTradeError('trades must be an array', 400);
           }
           if (replaceExisting) {
-            db.prepare('DELETE FROM trades_journal').run();
+            db.prepare('DELETE FROM trades_journal WHERE user_id = ?').run(userId);
           }
 
           const insertTrade = db.prepare(`
             INSERT OR REPLACE INTO trades_journal (
-              id, position_id, order_id, symbol, market_type, side, action,
+              id, user_id, position_id, order_id, symbol, market_type, side, action,
               exec_price, quantity, fee_usdt, pnl_usdt, roe_pct, notes, executed_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           `);
 
           for (const trd of payload.trades) {
@@ -339,8 +370,11 @@ function createSyncRouter({ sqliteDb, paperTradeEngine, alertPushService = null 
               throw new PaperTradeError('Invalid trade entry in import payload', 400);
             }
 
+            const trdId =
+              userId === 'default' && trd.id ? String(trd.id) : makeImportId('trd');
             insertTrade.run(
-              String(trd.id || makeImportId('trd')),
+              trdId,
+              userId,
               trd.positionId ?? trd.position_id ?? null,
               trd.orderId ?? trd.order_id ?? null,
               symbol,
@@ -365,13 +399,13 @@ function createSyncRouter({ sqliteDb, paperTradeEngine, alertPushService = null 
             throw new PaperTradeError('equityCurve must be an array', 400);
           }
           if (replaceExisting) {
-            db.prepare('DELETE FROM equity_snapshots').run();
+            db.prepare('DELETE FROM equity_snapshots WHERE user_id = ?').run(userId);
           }
 
           const insertSnap = db.prepare(`
             INSERT INTO equity_snapshots (
-              timestamp, total_equity, available_balance, used_margin, unrealized_pnl, realized_pnl
-            ) VALUES (?, ?, ?, ?, ?, ?)
+              user_id, timestamp, total_equity, available_balance, used_margin, unrealized_pnl, realized_pnl
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
           `);
 
           for (const snap of payload.equityCurve) {
@@ -380,6 +414,7 @@ function createSyncRouter({ sqliteDb, paperTradeEngine, alertPushService = null 
               throw new PaperTradeError('Invalid equityCurve snapshot in import payload', 400);
             }
             insertSnap.run(
+              userId,
               Number(snap.timestamp ?? snap.ts) || now,
               totalEquity,
               Number(snap.availableBalance ?? snap.available_balance ?? totalEquity),
@@ -397,32 +432,37 @@ function createSyncRouter({ sqliteDb, paperTradeEngine, alertPushService = null 
             throw new PaperTradeError('alerts must be an array', 400);
           }
           if (replaceExisting) {
-            db.prepare('DELETE FROM alerts').run();
+            db.prepare('DELETE FROM alerts WHERE user_id = ?').run(userId);
           }
 
           const insertAlertFallback = db.prepare(`
             INSERT OR REPLACE INTO alerts (
-              id, symbol, condition_type, threshold, timeframe, note,
+              id, user_id, symbol, condition_type, threshold, timeframe, note,
               active, triggered_count, last_triggered_at, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           `);
 
           for (const al of payload.alerts) {
+            const altId =
+              userId === 'default' && al?.id ? String(al.id) : makeImportId('alt');
             if (alertPushService && typeof alertPushService.createAlert === 'function') {
-              alertPushService.createAlert({
-                id: al?.id ? String(al.id) : makeImportId('alt'),
-                symbol: al?.symbol,
-                conditionType:
-                  al?.conditionType ?? al?.condition_type ?? al?.condition ?? al?.type,
-                threshold: al?.threshold ?? al?.targetPrice ?? al?.value,
-                timeframe: al?.timeframe ?? null,
-                note: al?.note ?? null,
-                active: al?.active !== undefined ? Boolean(al.active) : true,
-                triggeredCount: al?.triggeredCount ?? al?.triggered_count ?? 0,
-                lastTriggeredAt: al?.lastTriggeredAt ?? al?.last_triggered_at ?? null,
-                createdAt: Number(al?.createdAt ?? al?.created_at) || now,
-                allowReplace: true,
-              });
+              alertPushService.createAlert(
+                {
+                  id: altId,
+                  symbol: al?.symbol,
+                  conditionType:
+                    al?.conditionType ?? al?.condition_type ?? al?.condition ?? al?.type,
+                  threshold: al?.threshold ?? al?.targetPrice ?? al?.value,
+                  timeframe: al?.timeframe ?? null,
+                  note: al?.note ?? null,
+                  active: al?.active !== undefined ? Boolean(al.active) : true,
+                  triggeredCount: al?.triggeredCount ?? al?.triggered_count ?? 0,
+                  lastTriggeredAt: al?.lastTriggeredAt ?? al?.last_triggered_at ?? null,
+                  createdAt: Number(al?.createdAt ?? al?.created_at) || now,
+                  allowReplace: true,
+                },
+                userId
+              );
             } else {
               const symbol = normalizeSymbol(al?.symbol);
               const conditionType = normalizeConditionType(
@@ -437,7 +477,8 @@ function createSyncRouter({ sqliteDb, paperTradeEngine, alertPushService = null 
                 throw new PaperTradeError('Invalid alert entry in import payload', 400);
               }
               insertAlertFallback.run(
-                String(al?.id || makeImportId('alt')),
+                altId,
+                userId,
                 symbol,
                 conditionType,
                 threshold,
@@ -460,8 +501,8 @@ function createSyncRouter({ sqliteDb, paperTradeEngine, alertPushService = null 
           }
           for (const [key, val] of Object.entries(payload.preferences)) {
             const cleanKey = String(key).trim();
-            if (!cleanKey) continue;
-            upsertPrefStmt.run(cleanKey, JSON.stringify(val), now);
+            if (!cleanKey || cleanKey.includes('::')) continue;
+            upsertPrefStmt.run(buildScopedPrefKey(userId, cleanKey), JSON.stringify(val), now);
             counts.preferences += 1;
           }
         }
@@ -470,13 +511,13 @@ function createSyncRouter({ sqliteDb, paperTradeEngine, alertPushService = null 
       });
 
       const imported = runImportTx();
-      const summary = paperTradeEngine.getSummary();
-      const { preferences } = readPreferencesMap(db);
+      const summary = paperTradeEngine.getSummary(userId);
+      const { preferences } = readPreferencesMap(db, userId);
       const alerts =
         alertPushService && typeof alertPushService.listAlerts === 'function'
-          ? alertPushService.listAlerts()
-          : db.prepare('SELECT * FROM alerts ORDER BY created_at DESC').all();
-      paperTradeEngine._emitPortfolioEvent('sync_imported', { summary });
+          ? alertPushService.listAlerts({ userId })
+          : db.prepare('SELECT * FROM alerts WHERE user_id = ? ORDER BY created_at DESC').all(userId);
+      paperTradeEngine._emitPortfolioEvent('sync_imported', { userId, summary });
 
       return res.json({
         ok: true,
@@ -491,21 +532,24 @@ function createSyncRouter({ sqliteDb, paperTradeEngine, alertPushService = null 
   });
 
   // GET /api/v1/sync/export-all
-  router.get('/export-all', (_req, res, next) => {
+  router.get('/export-all', (req, res, next) => {
     try {
-      const summary = paperTradeEngine.getSummary();
-      const journal = paperTradeEngine.getJournal();
-      const { preferences } = readPreferencesMap(db);
+      const userId = req.userId || 'default';
+      const summary = paperTradeEngine.getSummary(userId);
+      const journal = paperTradeEngine.getJournal(userId);
+      const { preferences } = readPreferencesMap(db, userId);
       const positionHistory = db
-        .prepare('SELECT * FROM positions ORDER BY opened_at DESC LIMIT 1000')
-        .all();
+        .prepare('SELECT * FROM positions WHERE user_id = ? ORDER BY opened_at DESC LIMIT 1000')
+        .all(userId);
       const alerts =
         alertPushService && typeof alertPushService.listAlerts === 'function'
-          ? alertPushService.listAlerts()
-          : db.prepare('SELECT * FROM alerts ORDER BY created_at DESC').all();
+          ? alertPushService.listAlerts({ userId })
+          : db.prepare('SELECT * FROM alerts WHERE user_id = ? ORDER BY created_at DESC').all(userId);
 
       const exportBundle = {
         version: '2.0.0',
+        userId,
+        user: req.user || null,
         exportedAt: Date.now(),
         wallet: summary.wallet,
         openPositions: summary.openPositions,
@@ -533,4 +577,6 @@ function createSyncRouter({ sqliteDb, paperTradeEngine, alertPushService = null 
 
 module.exports = {
   createSyncRouter,
+  readPreferencesMap,
+  buildScopedPrefKey,
 };

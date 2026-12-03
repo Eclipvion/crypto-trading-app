@@ -141,10 +141,16 @@ function normalizeThresholdAndTimeframe(conditionType, rawThreshold, rawTimefram
   return { threshold, timeframe };
 }
 
+function resolveUserId(rawUserId) {
+  const clean = String(rawUserId || 'default').trim();
+  return clean || 'default';
+}
+
 function mapAlertRow(row) {
   if (!row) return null;
   return {
     id: row.id,
+    userId: row.user_id || 'default',
     symbol: row.symbol,
     conditionType: row.condition_type,
     threshold: row.threshold,
@@ -315,8 +321,11 @@ function createAlertPushService(options = {}) {
     ((sub, payload) => webPush.sendNotification(sub, payload, { vapidDetails }));
 
   // Prepared statements
-  const listAllAlertsStmt = db.prepare(
-    'SELECT * FROM alerts ORDER BY created_at DESC, rowid DESC'
+  const listAllAlertsByUserStmt = db.prepare(
+    'SELECT * FROM alerts WHERE user_id = ? ORDER BY created_at DESC, rowid DESC'
+  );
+  const listActiveAlertsByUserStmt = db.prepare(
+    'SELECT * FROM alerts WHERE user_id = ? AND active = 1 ORDER BY created_at ASC'
   );
   const listActiveAlertsStmt = db.prepare(
     'SELECT * FROM alerts WHERE active = 1 ORDER BY created_at ASC'
@@ -324,15 +333,15 @@ function createAlertPushService(options = {}) {
   const getAlertByIdStmt = db.prepare('SELECT * FROM alerts WHERE id = ?');
   const insertAlertStmt = db.prepare(`
     INSERT INTO alerts (
-      id, symbol, condition_type, threshold, timeframe, note,
+      id, user_id, symbol, condition_type, threshold, timeframe, note,
       active, triggered_count, last_triggered_at, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   const upsertAlertStmt = db.prepare(`
     INSERT OR REPLACE INTO alerts (
-      id, symbol, condition_type, threshold, timeframe, note,
+      id, user_id, symbol, condition_type, threshold, timeframe, note,
       active, triggered_count, last_triggered_at, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   const updateAlertStmt = db.prepare(`
     UPDATE alerts
@@ -353,26 +362,29 @@ function createAlertPushService(options = {}) {
     WHERE id = ? AND active = 1
   `);
   const countActiveAlertsStmt = db.prepare(
-    'SELECT COUNT(*) AS cnt FROM alerts WHERE active = 1'
+    'SELECT COUNT(*) AS cnt FROM alerts WHERE user_id = ? AND active = 1'
   );
 
   const upsertSubStmt = db.prepare(`
-    INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, created_at)
-    VALUES (?, ?, ?, ?, ?)
+    INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, created_at)
+    VALUES (?, ?, ?, ?, ?, ?)
     ON CONFLICT(endpoint) DO UPDATE SET
+      user_id = excluded.user_id,
       p256dh = excluded.p256dh,
       auth = excluded.auth
   `);
   const getSubByEndpointStmt = db.prepare(
     'SELECT * FROM push_subscriptions WHERE endpoint = ?'
   );
-  const listSubsStmt = db.prepare(
-    'SELECT * FROM push_subscriptions ORDER BY created_at ASC'
+  const listSubsByUserStmt = db.prepare(
+    'SELECT * FROM push_subscriptions WHERE user_id = ? ORDER BY created_at ASC'
   );
   const deleteSubByEndpointStmt = db.prepare(
     'DELETE FROM push_subscriptions WHERE endpoint = ?'
   );
-  const countSubsStmt = db.prepare('SELECT COUNT(*) AS cnt FROM push_subscriptions');
+  const countSubsStmt = db.prepare(
+    'SELECT COUNT(*) AS cnt FROM push_subscriptions WHERE user_id = ?'
+  );
 
   const lastTaCheckAt = new Map(); // 'BTCUSDT:1h' -> epoch ms
   const inflightTaChecks = new Map(); // 'BTCUSDT:1h' -> Promise
@@ -383,21 +395,30 @@ function createAlertPushService(options = {}) {
     return !closed && (typeof sqliteDb.isOpen !== 'function' || sqliteDb.isOpen());
   }
 
-  function listAlerts({ activeOnly = false } = {}) {
-    const rows = activeOnly ? listActiveAlertsStmt.all() : listAllAlertsStmt.all();
+  function listAlerts({ activeOnly = false, userId = 'default' } = {}) {
+    const uid = resolveUserId(userId);
+    const rows = activeOnly
+      ? listActiveAlertsByUserStmt.all(uid)
+      : listAllAlertsByUserStmt.all(uid);
     return rows.map(mapAlertRow);
   }
 
-  function getAlertById(id) {
+  function getAlertById(id, userId = null) {
     if (!id) return null;
-    return mapAlertRow(getAlertByIdStmt.get(String(id)));
+    const row = getAlertByIdStmt.get(String(id));
+    if (!row) return null;
+    if (userId !== null && userId !== undefined && resolveUserId(row.user_id) !== resolveUserId(userId)) {
+      return null;
+    }
+    return mapAlertRow(row);
   }
 
-  function createAlert(input = {}) {
+  function createAlert(input = {}, userIdArg = null) {
     if (!input || typeof input !== 'object') {
       throw new AlertError('Alert payload must be an object', 400);
     }
 
+    const uid = resolveUserId(userIdArg ?? input.userId);
     const symbol = normalizeSymbol(input.symbol);
     if (!symbol) {
       throw new AlertError('Valid trading pair symbol is required (e.g. BTCUSDT)', 400);
@@ -428,6 +449,7 @@ function createAlertPushService(options = {}) {
     const stmt = input.allowReplace || input.id ? upsertAlertStmt : insertAlertStmt;
     stmt.run(
       id,
+      uid,
       symbol,
       conditionType,
       threshold,
@@ -442,7 +464,7 @@ function createAlertPushService(options = {}) {
     return getAlertById(id);
   }
 
-  function updateAlert(id, patch = {}) {
+  function updateAlert(id, patch = {}, userIdArg = null) {
     const cleanId = String(id || '').trim();
     if (!cleanId) {
       throw new AlertError('Alert id is required', 400);
@@ -450,6 +472,13 @@ function createAlertPushService(options = {}) {
 
     const existing = getAlertByIdStmt.get(cleanId);
     if (!existing) {
+      throw new AlertError(`Alert not found: ${cleanId}`, 404);
+    }
+    if (
+      userIdArg !== null &&
+      userIdArg !== undefined &&
+      resolveUserId(existing.user_id) !== resolveUserId(userIdArg)
+    ) {
       throw new AlertError(`Alert not found: ${cleanId}`, 404);
     }
 
@@ -497,18 +526,25 @@ function createAlertPushService(options = {}) {
     return getAlertById(cleanId);
   }
 
-  function deleteAlert(id) {
+  function deleteAlert(id, userIdArg = null) {
     const cleanId = String(id || '').trim();
     if (!cleanId) return false;
+    if (userIdArg !== null && userIdArg !== undefined) {
+      const existing = getAlertByIdStmt.get(cleanId);
+      if (!existing || resolveUserId(existing.user_id) !== resolveUserId(userIdArg)) {
+        return false;
+      }
+    }
     const res = deleteAlertStmt.run(cleanId);
     return Number(res.changes) > 0;
   }
 
-  function savePushSubscription(subInput = {}) {
+  function savePushSubscription(subInput = {}, userIdArg = 'default') {
     if (!subInput || typeof subInput !== 'object') {
       throw new AlertError('Push subscription object is required', 400);
     }
 
+    const uid = resolveUserId(userIdArg ?? subInput.userId);
     const endpoint = typeof subInput.endpoint === 'string' ? subInput.endpoint.trim() : '';
     const p256dhRaw = subInput.keys?.p256dh ?? subInput.p256dh;
     const authRaw = subInput.keys?.auth ?? subInput.auth;
@@ -524,11 +560,12 @@ function createAlertPushService(options = {}) {
 
     const now = Date.now();
     const candidateId = subInput.id ? String(subInput.id).trim() : makeId('sub');
-    upsertSubStmt.run(candidateId, endpoint, p256dh, auth, now);
+    upsertSubStmt.run(candidateId, uid, endpoint, p256dh, auth, now);
 
     const saved = getSubByEndpointStmt.get(endpoint);
     return {
       id: saved.id,
+      userId: saved.user_id || 'default',
       endpoint: saved.endpoint,
       createdAt: saved.created_at,
     };
@@ -543,9 +580,11 @@ function createAlertPushService(options = {}) {
     return Number(res.changes) > 0;
   }
 
-  function listPushSubscriptions() {
-    return listSubsStmt.all().map((row) => ({
+  function listPushSubscriptions(userId = 'default') {
+    const uid = resolveUserId(userId);
+    return listSubsByUserStmt.all(uid).map((row) => ({
       id: row.id,
+      userId: row.user_id || 'default',
       endpoint: row.endpoint,
       keys: {
         p256dh: row.p256dh,
@@ -555,9 +594,10 @@ function createAlertPushService(options = {}) {
     }));
   }
 
-  function getStatus() {
-    const activeRow = countActiveAlertsStmt.get();
-    const subsRow = countSubsStmt.get();
+  function getStatus(userId = 'default') {
+    const uid = resolveUserId(userId);
+    const activeRow = countActiveAlertsStmt.get(uid);
+    const subsRow = countSubsStmt.get(uid);
     return {
       vapidPublicKey: vapidInfo.publicKey,
       pushEnabled: true,
@@ -579,7 +619,8 @@ function createAlertPushService(options = {}) {
 
   async function _dispatchWebPush(eventPayload) {
     if (!isDbUsable()) return;
-    const subs = listSubsStmt.all();
+    const ownerUid = resolveUserId(eventPayload.userId);
+    const subs = listSubsByUserStmt.all(ownerUid);
     if (subs.length === 0) return;
 
     const pushBody = JSON.stringify({
@@ -628,7 +669,9 @@ function createAlertPushService(options = {}) {
     const updatedAlert = mapAlertRow(getAlertByIdStmt.get(alertRow.id));
     const message = buildTriggerMessage(updatedAlert, triggerValue);
 
+    const ownerUid = resolveUserId(alertRow.user_id);
     const eventPayload = {
+      userId: ownerUid,
       alert: updatedAlert,
       triggerValue,
       price: Number.isFinite(Number(price)) ? Number(price) : null,

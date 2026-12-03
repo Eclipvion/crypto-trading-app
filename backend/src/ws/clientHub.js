@@ -65,6 +65,7 @@ function createClientHub({
   tradesBufferService: externalTradesBuffer,
   paperTradeEngine = null,
   alertPushService = null,
+  authService = null,
   path = '/ws',
   batchIntervalMs = env.TICKER_BATCH_INTERVAL_MS,
   intelBatchIntervalMs = DEFAULT_INTEL_BATCH_MS,
@@ -156,10 +157,12 @@ function createClientHub({
   };
 
   const onPortfolioEvent = (eventPayload) => {
+    const targetUserId = String(eventPayload?.userId || 'default').trim() || 'default';
     let serialized = null;
     for (const client of clients) {
       if (client.readyState !== WebSocket.OPEN) continue;
       if (!client._channels || !client._channels.has('portfolio:events')) continue;
+      if ((client._userId || 'default') !== targetUserId) continue;
       if (serialized === null) {
         serialized = JSON.stringify({
           type: 'portfolio:event',
@@ -174,10 +177,12 @@ function createClientHub({
   };
 
   const onAlertTriggered = (payload) => {
+    const targetUserId = String(payload?.userId || 'default').trim() || 'default';
     let serialized = null;
     for (const client of clients) {
       if (client.readyState !== WebSocket.OPEN) continue;
       if (!client._channels || !client._channels.has('alerts:events')) continue;
+      if ((client._userId || 'default') !== targetUserId) continue;
       if (serialized === null) {
         serialized = JSON.stringify({
           type: 'alert:triggered',
@@ -346,6 +351,24 @@ function createClientHub({
     ws._klineKeys = new Set();
     ws._depthSymbols = new Set();
     ws._tradeSymbols = new Set();
+    ws._userId = 'default';
+
+    if (authService && req?.url) {
+      try {
+        const parsedUrl = new URL(req.url, 'http://localhost');
+        const qSession =
+          parsedUrl.searchParams.get('sessionToken') ||
+          req.headers?.['x-session-token'] ||
+          null;
+        if (qSession) {
+          const resolved = authService.resolveSessionToken(qSession);
+          if (resolved?.user?.id) {
+            ws._userId = resolved.user.id;
+          }
+        }
+      } catch (_err) {}
+    }
+
     clients.add(ws);
 
     ws.on('message', (raw) => {
@@ -371,6 +394,36 @@ function createClientHub({
             op: 'pong',
             ts: msg.ts !== undefined ? msg.ts : Date.now(),
             serverTime: Date.now(),
+          })
+        );
+        return;
+      }
+
+      if (op === 'auth') {
+        const token = typeof msg.sessionToken === 'string' ? msg.sessionToken.trim() : '';
+        if (token && authService && typeof authService.resolveSessionToken === 'function') {
+          const resolved = authService.resolveSessionToken(token);
+          if (resolved?.user?.id) {
+            ws._userId = resolved.user.id;
+            safeSend(
+              ws,
+              JSON.stringify({
+                type: 'auth:ok',
+                userId: ws._userId,
+                username: resolved.user.username,
+                ts: Date.now(),
+              })
+            );
+            return;
+          }
+        }
+        ws._userId = 'default';
+        safeSend(
+          ws,
+          JSON.stringify({
+            type: 'auth:guest',
+            userId: 'default',
+            ts: Date.now(),
           })
         );
         return;

@@ -15,6 +15,44 @@ const DEFAULT_WALLET = Object.freeze({
 });
 
 const SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  username TEXT UNIQUE NOT NULL COLLATE NOCASE,
+  email TEXT UNIQUE NOT NULL COLLATE NOCASE,
+  display_name TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  password_salt TEXT NOT NULL,
+  recovery_key_hash TEXT NOT NULL,
+  is_verified INTEGER NOT NULL DEFAULT 0,
+  starting_balance_usdt REAL NOT NULL DEFAULT 10000,
+  created_at INTEGER NOT NULL,
+  verified_at INTEGER,
+  last_login_at INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS verification_codes (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  purpose TEXT NOT NULL,
+  code_hash TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  max_attempts INTEGER NOT NULL DEFAULT 5,
+  consumed_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS user_sessions (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  token_hash TEXT UNIQUE NOT NULL,
+  user_agent TEXT,
+  ip_address TEXT,
+  expires_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  last_seen_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS wallets (
   id TEXT PRIMARY KEY,
   balance_usdt REAL NOT NULL,
@@ -28,6 +66,7 @@ CREATE TABLE IF NOT EXISTS wallets (
 
 CREATE TABLE IF NOT EXISTS orders (
   id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL DEFAULT 'default',
   symbol TEXT NOT NULL,
   market_type TEXT NOT NULL,
   side TEXT NOT NULL,
@@ -47,6 +86,7 @@ CREATE TABLE IF NOT EXISTS orders (
 
 CREATE TABLE IF NOT EXISTS positions (
   id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL DEFAULT 'default',
   symbol TEXT NOT NULL,
   market_type TEXT NOT NULL,
   side TEXT NOT NULL,
@@ -67,6 +107,7 @@ CREATE TABLE IF NOT EXISTS positions (
 
 CREATE TABLE IF NOT EXISTS trades_journal (
   id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL DEFAULT 'default',
   position_id TEXT,
   order_id TEXT,
   symbol TEXT NOT NULL,
@@ -84,6 +125,7 @@ CREATE TABLE IF NOT EXISTS trades_journal (
 
 CREATE TABLE IF NOT EXISTS equity_snapshots (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL DEFAULT 'default',
   timestamp INTEGER NOT NULL,
   total_equity REAL NOT NULL,
   available_balance REAL NOT NULL,
@@ -94,6 +136,7 @@ CREATE TABLE IF NOT EXISTS equity_snapshots (
 
 CREATE TABLE IF NOT EXISTS alerts (
   id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL DEFAULT 'default',
   symbol TEXT NOT NULL,
   condition_type TEXT NOT NULL,
   threshold REAL NOT NULL,
@@ -107,6 +150,7 @@ CREATE TABLE IF NOT EXISTS alerts (
 
 CREATE TABLE IF NOT EXISTS push_subscriptions (
   id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL DEFAULT 'default',
   endpoint TEXT UNIQUE NOT NULL,
   p256dh TEXT NOT NULL,
   auth TEXT NOT NULL,
@@ -125,7 +169,26 @@ CREATE INDEX IF NOT EXISTS idx_positions_status_symbol ON positions(status, symb
 CREATE INDEX IF NOT EXISTS idx_trades_journal_executed_at ON trades_journal(executed_at DESC);
 CREATE INDEX IF NOT EXISTS idx_equity_snapshots_timestamp ON equity_snapshots(timestamp ASC);
 CREATE INDEX IF NOT EXISTS idx_alerts_active_symbol ON alerts(active, symbol);
+CREATE INDEX IF NOT EXISTS idx_verification_codes_user_purpose ON verification_codes(user_id, purpose, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_user_sessions_token ON user_sessions(token_hash);
+CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id);
 `;
+
+const MULTI_USER_INDEX_SQL = `
+CREATE INDEX IF NOT EXISTS idx_orders_user_status ON orders(user_id, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_positions_user_status ON positions(user_id, status, opened_at DESC);
+CREATE INDEX IF NOT EXISTS idx_trades_user_exec ON trades_journal(user_id, executed_at DESC);
+CREATE INDEX IF NOT EXISTS idx_snapshots_user_ts ON equity_snapshots(user_id, timestamp ASC);
+CREATE INDEX IF NOT EXISTS idx_alerts_user_active ON alerts(user_id, active, created_at DESC);
+`;
+
+function ensureColumnExists(db, tableName, columnName, columnDefSql) {
+  const cols = db.prepare(`PRAGMA table_info(${tableName})`).all();
+  const exists = cols.some((c) => c && c.name === columnName);
+  if (!exists) {
+    db.exec(`ALTER TABLE ${tableName} ADD COLUMN ${columnName} ${columnDefSql}`);
+  }
+}
 
 function resolveDbPath(customPath) {
   const raw = customPath || process.env.SQLITE_DB_PATH || DEFAULT_DB_PATH;
@@ -153,7 +216,20 @@ function createSqliteDb(options = {}) {
 
   db.exec(SCHEMA_SQL);
 
-  const now = Date.now();
+  // Non-destructive upgrade for pre-existing local SQLite databases
+  const tablesNeedingUserId = [
+    'orders',
+    'positions',
+    'trades_journal',
+    'equity_snapshots',
+    'alerts',
+    'push_subscriptions',
+  ];
+  for (const tbl of tablesNeedingUserId) {
+    ensureColumnExists(db, tbl, 'user_id', "TEXT NOT NULL DEFAULT 'default'");
+  }
+  db.exec(MULTI_USER_INDEX_SQL);
+
   const seedWalletStmt = db.prepare(`
     INSERT OR IGNORE INTO wallets (
       id,
@@ -167,16 +243,28 @@ function createSqliteDb(options = {}) {
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
-  seedWalletStmt.run(
-    DEFAULT_WALLET.id,
-    DEFAULT_WALLET.balanceUsdt,
-    DEFAULT_WALLET.initialBalanceUsdt,
-    DEFAULT_WALLET.realizedPnl,
-    DEFAULT_WALLET.spotFeeRate,
-    DEFAULT_WALLET.futuresMakerFeeRate,
-    DEFAULT_WALLET.futuresTakerFeeRate,
-    now
-  );
+  function ensureUserWallet(
+    userId = DEFAULT_WALLET.id,
+    initialBalanceUsdt = DEFAULT_WALLET.initialBalanceUsdt
+  ) {
+    const cleanId = String(userId || DEFAULT_WALLET.id).trim() || DEFAULT_WALLET.id;
+    const initBal =
+      Number.isFinite(Number(initialBalanceUsdt)) && Number(initialBalanceUsdt) > 0
+        ? Number(initialBalanceUsdt)
+        : DEFAULT_WALLET.initialBalanceUsdt;
+    seedWalletStmt.run(
+      cleanId,
+      initBal,
+      initBal,
+      DEFAULT_WALLET.realizedPnl,
+      DEFAULT_WALLET.spotFeeRate,
+      DEFAULT_WALLET.futuresMakerFeeRate,
+      DEFAULT_WALLET.futuresTakerFeeRate,
+      Date.now()
+    );
+  }
+
+  ensureUserWallet(DEFAULT_WALLET.id, DEFAULT_WALLET.initialBalanceUsdt);
 
   function transaction(fn) {
     return (...args) => {
@@ -226,6 +314,7 @@ function createSqliteDb(options = {}) {
     prepare: (sql) => db.prepare(sql),
     exec: (sql) => db.exec(sql),
     transaction,
+    ensureUserWallet,
     close,
     isOpen: () => !closed,
   };

@@ -73,10 +73,16 @@ function mapWalletRow(row) {
   };
 }
 
+function resolveUserId(rawUserId) {
+  const clean = String(rawUserId || 'default').trim();
+  return clean || 'default';
+}
+
 function mapOrderRow(row) {
   if (!row) return null;
   return {
     id: row.id,
+    userId: row.user_id || 'default',
     symbol: row.symbol,
     marketType: row.market_type,
     side: row.side,
@@ -100,6 +106,7 @@ function mapPositionRow(row) {
   if (!row) return null;
   return {
     id: row.id,
+    userId: row.user_id || 'default',
     symbol: row.symbol,
     marketType: row.market_type,
     side: row.side,
@@ -125,6 +132,7 @@ function mapTradeRow(row) {
   if (!row) return null;
   return {
     id: row.id,
+    userId: row.user_id || 'default',
     positionId: row.position_id,
     orderId: row.order_id,
     symbol: row.symbol,
@@ -377,20 +385,20 @@ class PaperTradeEngine extends EventEmitter {
       `),
       insertOrder: this.db.prepare(`
         INSERT INTO orders (
-          id, symbol, market_type, side, order_type, price, quantity,
+          id, user_id, symbol, market_type, side, order_type, price, quantity,
           locked_margin_usdt, leverage, tp_price, sl_price, status,
           fee_usdt, reject_reason, created_at, filled_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `),
       getOrderById: this.db.prepare('SELECT * FROM orders WHERE id = ?'),
       getOpenOrders: this.db.prepare(
-        "SELECT * FROM orders WHERE status = 'open' ORDER BY created_at DESC"
+        "SELECT * FROM orders WHERE user_id = ? AND status = 'open' ORDER BY created_at DESC"
       ),
       getOpenOrdersBySymbol: this.db.prepare(
         "SELECT * FROM orders WHERE status = 'open' AND symbol = ? ORDER BY created_at ASC"
       ),
       getAllOrders: this.db.prepare(
-        'SELECT * FROM orders ORDER BY created_at DESC LIMIT 500'
+        'SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC LIMIT 500'
       ),
       updateOrderFilled: this.db.prepare(`
         UPDATE orders
@@ -409,14 +417,14 @@ class PaperTradeEngine extends EventEmitter {
       `),
       insertPosition: this.db.prepare(`
         INSERT INTO positions (
-          id, symbol, market_type, side, entry_price, quantity, margin_usdt,
+          id, user_id, symbol, market_type, side, entry_price, quantity, margin_usdt,
           leverage, liq_price, tp_price, sl_price, realized_pnl,
           funding_paid_usdt, last_funding_time, status, opened_at, closed_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `),
       getPositionById: this.db.prepare('SELECT * FROM positions WHERE id = ?'),
       getOpenPositions: this.db.prepare(
-        "SELECT * FROM positions WHERE status = 'open' ORDER BY opened_at DESC"
+        "SELECT * FROM positions WHERE user_id = ? AND status = 'open' ORDER BY opened_at DESC"
       ),
       getOpenPositionsBySymbol: this.db.prepare(
         "SELECT * FROM positions WHERE status = 'open' AND symbol = ? ORDER BY opened_at ASC"
@@ -438,9 +446,9 @@ class PaperTradeEngine extends EventEmitter {
       `),
       insertTrade: this.db.prepare(`
         INSERT INTO trades_journal (
-          id, position_id, order_id, symbol, market_type, side, action,
+          id, user_id, position_id, order_id, symbol, market_type, side, action,
           exec_price, quantity, fee_usdt, pnl_usdt, roe_pct, notes, executed_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `),
       getTradeById: this.db.prepare(`
         SELECT t.*, p.entry_price AS pos_entry_price, p.leverage AS pos_leverage, p.opened_at AS pos_opened_at
@@ -452,25 +460,26 @@ class PaperTradeEngine extends EventEmitter {
         SELECT t.*, p.entry_price AS pos_entry_price, p.leverage AS pos_leverage, p.opened_at AS pos_opened_at
         FROM trades_journal t
         LEFT JOIN positions p ON p.id = t.position_id
+        WHERE t.user_id = ?
         ORDER BY t.executed_at DESC, t.rowid DESC
       `),
       insertSnapshot: this.db.prepare(`
         INSERT INTO equity_snapshots (
-          timestamp, total_equity, available_balance, used_margin, unrealized_pnl, realized_pnl
-        ) VALUES (?, ?, ?, ?, ?, ?)
+          user_id, timestamp, total_equity, available_balance, used_margin, unrealized_pnl, realized_pnl
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
       `),
       getEquitySnapshots: this.db.prepare(
-        'SELECT * FROM equity_snapshots ORDER BY timestamp ASC, id ASC LIMIT 2000'
+        'SELECT * FROM equity_snapshots WHERE user_id = ? ORDER BY timestamp ASC, id ASC LIMIT 2000'
       ),
       getActiveSymbols: this.db.prepare(`
         SELECT DISTINCT symbol FROM orders WHERE status = 'open'
         UNION
         SELECT DISTINCT symbol FROM positions WHERE status = 'open'
       `),
-      clearOrders: this.db.prepare('DELETE FROM orders'),
-      clearPositions: this.db.prepare('DELETE FROM positions'),
-      clearTrades: this.db.prepare('DELETE FROM trades_journal'),
-      clearSnapshots: this.db.prepare('DELETE FROM equity_snapshots'),
+      clearOrders: this.db.prepare('DELETE FROM orders WHERE user_id = ?'),
+      clearPositions: this.db.prepare('DELETE FROM positions WHERE user_id = ?'),
+      clearTrades: this.db.prepare('DELETE FROM trades_journal WHERE user_id = ?'),
+      clearSnapshots: this.db.prepare('DELETE FROM equity_snapshots WHERE user_id = ?'),
     };
   }
 
@@ -612,11 +621,24 @@ class PaperTradeEngine extends EventEmitter {
     };
   }
 
-  getSummary() {
-    const walletRow = this.stmts.getWallet.get('default');
+  _ensureWalletRow(userId = 'default') {
+    const uid = resolveUserId(userId);
+    let walletRow = this.stmts.getWallet.get(uid);
+    if (!walletRow) {
+      if (typeof this.sqlite.ensureUserWallet === 'function') {
+        this.sqlite.ensureUserWallet(uid, DEFAULT_WALLET.initialBalanceUsdt);
+      }
+      walletRow = this.stmts.getWallet.get(uid);
+    }
+    return walletRow;
+  }
+
+  getSummary(userId = 'default') {
+    const uid = resolveUserId(userId);
+    const walletRow = this._ensureWalletRow(uid);
     const wallet = mapWalletRow(walletRow);
-    const openPositionRows = this.stmts.getOpenPositions.all();
-    const openOrderRows = this.stmts.getOpenOrders.all();
+    const openPositionRows = this.stmts.getOpenPositions.all(uid);
+    const openOrderRows = this.stmts.getOpenOrders.all(uid);
 
     const openPositions = openPositionRows.map((r) => this._enrichOpenPosition(r));
     const openOrders = openOrderRows.map((r) => mapOrderRow(r));
@@ -678,9 +700,11 @@ class PaperTradeEngine extends EventEmitter {
     };
   }
 
-  recordEquitySnapshot(timestamp = Date.now()) {
-    const summary = this.getSummary();
+  recordEquitySnapshot(timestamp = Date.now(), userId = 'default') {
+    const uid = resolveUserId(userId);
+    const summary = this.getSummary(uid);
     this.stmts.insertSnapshot.run(
+      uid,
       timestamp,
       summary.totalEquity,
       summary.availableBalance,
@@ -692,13 +716,15 @@ class PaperTradeEngine extends EventEmitter {
   }
 
   _emitPortfolioEvent(eventType, payload = {}) {
+    const uid = resolveUserId(payload.userId);
     const event = {
       eventType,
+      userId: uid,
       symbol: payload.symbol || null,
       order: payload.order || null,
       position: payload.position || null,
       trade: payload.trade || null,
-      summary: payload.summary || this.getSummary(),
+      summary: payload.summary || this.getSummary(uid),
       ts: payload.ts || Date.now(),
     };
     this.emit('portfolio:event', event);
@@ -836,9 +862,11 @@ class PaperTradeEngine extends EventEmitter {
       slPrice,
     });
 
+    const uid = resolveUserId(params.userId);
+
     const tx = this.sqlite.transaction(() => {
       const now = Date.now();
-      const wallet = this.stmts.getWallet.get('default');
+      const wallet = this._ensureWalletRow(uid);
       const availDec = new Dec(wallet.balance_usdt);
       const notionalDec = new Dec(cleanPrice).mul(cleanQty);
       const marginDec = notionalDec.div(leverage);
@@ -865,7 +893,7 @@ class PaperTradeEngine extends EventEmitter {
           toDbNum(nextBalanceDec),
           wallet.realized_pnl,
           now,
-          'default'
+          uid
         );
 
         const feeUsdt = toDbNum(feeDec);
@@ -880,6 +908,7 @@ class PaperTradeEngine extends EventEmitter {
 
         this.stmts.insertOrder.run(
           orderId,
+          uid,
           symbol,
           marketType,
           side,
@@ -900,6 +929,7 @@ class PaperTradeEngine extends EventEmitter {
         const positionId = makeId('pos');
         this.stmts.insertPosition.run(
           positionId,
+          uid,
           symbol,
           marketType,
           side,
@@ -923,6 +953,7 @@ class PaperTradeEngine extends EventEmitter {
           orderType === 'market' ? 'Market order filled' : 'Marketable limit order filled';
         this.stmts.insertTrade.run(
           tradeId,
+          uid,
           positionId,
           orderId,
           symbol,
@@ -938,8 +969,9 @@ class PaperTradeEngine extends EventEmitter {
           now
         );
 
-        const summary = this.recordEquitySnapshot(now);
+        const summary = this.recordEquitySnapshot(now, uid);
         return {
+          userId: uid,
           filled: true,
           symbol,
           order: mapOrderRow(this.stmts.getOrderById.get(orderId)),
@@ -971,11 +1003,12 @@ class PaperTradeEngine extends EventEmitter {
         toDbNum(nextBalanceDec),
         wallet.realized_pnl,
         now,
-        'default'
+        uid
       );
 
       this.stmts.insertOrder.run(
         orderId,
+        uid,
         symbol,
         marketType,
         side,
@@ -993,8 +1026,9 @@ class PaperTradeEngine extends EventEmitter {
         null
       );
 
-      const summary = this.getSummary();
+      const summary = this.getSummary(uid);
       return {
+        userId: uid,
         filled: false,
         symbol,
         order: mapOrderRow(this.stmts.getOrderById.get(orderId)),
@@ -1015,7 +1049,7 @@ class PaperTradeEngine extends EventEmitter {
     };
   }
 
-  cancelOrder(orderId) {
+  cancelOrder(orderId, userId = null) {
     if (!orderId) {
       throw new PaperTradeError('orderId is required', 400);
     }
@@ -1023,6 +1057,10 @@ class PaperTradeEngine extends EventEmitter {
     const tx = this.sqlite.transaction(() => {
       const orderRow = this.stmts.getOrderById.get(orderId);
       if (!orderRow) {
+        throw new PaperTradeError(`Order not found: ${orderId}`, 404);
+      }
+      const ownerUid = resolveUserId(orderRow.user_id);
+      if (userId !== null && userId !== undefined && resolveUserId(userId) !== ownerUid) {
         throw new PaperTradeError(`Order not found: ${orderId}`, 404);
       }
       if (orderRow.status !== 'open') {
@@ -1033,7 +1071,7 @@ class PaperTradeEngine extends EventEmitter {
       }
 
       const now = Date.now();
-      const wallet = this.stmts.getWallet.get('default');
+      const wallet = this._ensureWalletRow(ownerUid);
       const refundedBalanceDec = new Dec(wallet.balance_usdt).plus(
         orderRow.locked_margin_usdt || 0
       );
@@ -1042,13 +1080,14 @@ class PaperTradeEngine extends EventEmitter {
         toDbNum(refundedBalanceDec),
         wallet.realized_pnl,
         now,
-        'default'
+        ownerUid
       );
       this.stmts.updateOrderCancelled.run(orderId);
 
       const updatedOrder = mapOrderRow(this.stmts.getOrderById.get(orderId));
-      const summary = this.getSummary();
+      const summary = this.getSummary(ownerUid);
       return {
+        userId: ownerUid,
         symbol: updatedOrder.symbol,
         order: updatedOrder,
         summary,
@@ -1064,7 +1103,7 @@ class PaperTradeEngine extends EventEmitter {
     };
   }
 
-  updatePositionTpSl(positionId, updates = {}) {
+  updatePositionTpSl(positionId, updates = {}, userId = null) {
     if (!positionId) {
       throw new PaperTradeError('positionId is required', 400);
     }
@@ -1072,6 +1111,10 @@ class PaperTradeEngine extends EventEmitter {
     const tx = this.sqlite.transaction(() => {
       const posRow = this.stmts.getPositionById.get(positionId);
       if (!posRow) {
+        throw new PaperTradeError(`Position not found: ${positionId}`, 404);
+      }
+      const ownerUid = resolveUserId(posRow.user_id);
+      if (userId !== null && userId !== undefined && resolveUserId(userId) !== ownerUid) {
         throw new PaperTradeError(`Position not found: ${positionId}`, 404);
       }
       if (posRow.status !== 'open') {
@@ -1123,8 +1166,9 @@ class PaperTradeEngine extends EventEmitter {
       const updatedPosition = this._enrichOpenPosition(
         this.stmts.getPositionById.get(positionId)
       );
-      const summary = this.getSummary();
+      const summary = this.getSummary(ownerUid);
       return {
+        userId: ownerUid,
         symbol: updatedPosition.symbol,
         position: updatedPosition,
         summary,
@@ -1158,6 +1202,14 @@ class PaperTradeEngine extends EventEmitter {
     const tx = this.sqlite.transaction(() => {
       const posRow = this.stmts.getPositionById.get(positionId);
       if (!posRow) {
+        throw new PaperTradeError(`Position not found: ${positionId}`, 404);
+      }
+      const ownerUid = resolveUserId(posRow.user_id);
+      if (
+        options.userId !== undefined &&
+        options.userId !== null &&
+        resolveUserId(options.userId) !== ownerUid
+      ) {
         throw new PaperTradeError(`Position not found: ${positionId}`, 404);
       }
       if (posRow.status !== 'open') {
@@ -1224,7 +1276,7 @@ class PaperTradeEngine extends EventEmitter {
         ? new Dec(0)
         : posQtyDec.minus(closeQtyDec);
 
-      const wallet = this.stmts.getWallet.get('default');
+      const wallet = this._ensureWalletRow(ownerUid);
       const entryDec = new Dec(posRow.entry_price);
       const execDec = new Dec(execPrice);
 
@@ -1262,7 +1314,7 @@ class PaperTradeEngine extends EventEmitter {
         toDbNum(nextWalletBalanceDec),
         toDbNum(nextWalletRealizedDec),
         now,
-        'default'
+        ownerUid
       );
 
       const nextPosRealizedDec = new Dec(posRow.realized_pnl || 0).plus(netPnlDec);
@@ -1312,6 +1364,7 @@ class PaperTradeEngine extends EventEmitter {
       const tradeId = makeId('trd');
       this.stmts.insertTrade.run(
         tradeId,
+        ownerUid,
         positionId,
         null,
         posRow.symbol,
@@ -1333,9 +1386,10 @@ class PaperTradeEngine extends EventEmitter {
           ? this._enrichOpenPosition(updatedPosRow)
           : mapPositionRow(updatedPosRow);
       const trade = mapTradeRow(this.stmts.getTradeById.get(tradeId));
-      const summary = this.recordEquitySnapshot(now);
+      const summary = this.recordEquitySnapshot(now, ownerUid);
 
       return {
+        userId: ownerUid,
         eventType,
         symbol: posRow.symbol,
         position: updatedPosition,
@@ -1359,8 +1413,9 @@ class PaperTradeEngine extends EventEmitter {
       const orderRow = this.stmts.getOrderById.get(orderId);
       if (!orderRow || orderRow.status !== 'open') return null;
 
+      const ownerUid = resolveUserId(orderRow.user_id);
       const now = Date.now();
-      const wallet = this.stmts.getWallet.get('default');
+      const wallet = this._ensureWalletRow(ownerUid);
       const filters = this.getSymbolFilters(orderRow.symbol);
 
       const execPrice = roundPrice(orderRow.price, filters.tickSize);
@@ -1382,7 +1437,7 @@ class PaperTradeEngine extends EventEmitter {
           toDbNum(unlockedAvailDec),
           wallet.realized_pnl,
           now,
-          'default'
+          ownerUid
         );
         this.stmts.updateOrderRejected.run(
           'Insufficient balance for maker fee at execution',
@@ -1396,7 +1451,7 @@ class PaperTradeEngine extends EventEmitter {
         toDbNum(nextBalanceDec),
         wallet.realized_pnl,
         now,
-        'default'
+        ownerUid
       );
 
       const feeUsdt = toDbNum(makerFeeDec);
@@ -1414,6 +1469,7 @@ class PaperTradeEngine extends EventEmitter {
       const positionId = makeId('pos');
       this.stmts.insertPosition.run(
         positionId,
+        ownerUid,
         orderRow.symbol,
         orderRow.market_type,
         orderRow.side,
@@ -1435,6 +1491,7 @@ class PaperTradeEngine extends EventEmitter {
       const tradeId = makeId('trd');
       this.stmts.insertTrade.run(
         tradeId,
+        ownerUid,
         positionId,
         orderId,
         orderRow.symbol,
@@ -1450,8 +1507,9 @@ class PaperTradeEngine extends EventEmitter {
         now
       );
 
-      const summary = this.recordEquitySnapshot(now);
+      const summary = this.recordEquitySnapshot(now, ownerUid);
       return {
+        userId: ownerUid,
         symbol: orderRow.symbol,
         order: mapOrderRow(this.stmts.getOrderById.get(orderId)),
         position: this._enrichOpenPosition(this.stmts.getPositionById.get(positionId)),
@@ -1554,7 +1612,8 @@ class PaperTradeEngine extends EventEmitter {
     return triggeredEvents;
   }
 
-  resetWallet({ initialBalanceUsdt = DEFAULT_WALLET.initialBalanceUsdt } = {}) {
+  resetWallet({ initialBalanceUsdt = DEFAULT_WALLET.initialBalanceUsdt, userId = 'default' } = {}) {
+    const uid = resolveUserId(userId);
     const num = Number(initialBalanceUsdt);
     if (!Number.isFinite(num) || num <= 0) {
       throw new PaperTradeError('initialBalanceUsdt must be a positive number', 400);
@@ -1563,20 +1622,22 @@ class PaperTradeEngine extends EventEmitter {
 
     const tx = this.sqlite.transaction(() => {
       const now = Date.now();
-      this.stmts.clearOrders.run();
-      this.stmts.clearPositions.run();
-      this.stmts.clearTrades.run();
-      this.stmts.clearSnapshots.run();
-      this.stmts.resetWallet.run(cleanBal, cleanBal, now, 'default');
-      return this.recordEquitySnapshot(now);
+      this._ensureWalletRow(uid);
+      this.stmts.clearOrders.run(uid);
+      this.stmts.clearPositions.run(uid);
+      this.stmts.clearTrades.run(uid);
+      this.stmts.clearSnapshots.run(uid);
+      this.stmts.resetWallet.run(cleanBal, cleanBal, now, uid);
+      return this.recordEquitySnapshot(now, uid);
     });
 
     const summary = tx();
-    this._emitPortfolioEvent('wallet_reset', { summary });
+    this._emitPortfolioEvent('wallet_reset', { userId: uid, summary });
     return summary;
   }
 
-  topUpWallet({ amountUsdt } = {}) {
+  topUpWallet({ amountUsdt, userId = 'default' } = {}) {
+    const uid = resolveUserId(userId);
     const num = Number(amountUsdt);
     if (!Number.isFinite(num) || num <= 0) {
       throw new PaperTradeError('amountUsdt must be a positive number', 400);
@@ -1584,20 +1645,21 @@ class PaperTradeEngine extends EventEmitter {
 
     const tx = this.sqlite.transaction(() => {
       const now = Date.now();
-      const wallet = this.stmts.getWallet.get('default');
+      const wallet = this._ensureWalletRow(uid);
       const nextBal = new Dec(wallet.balance_usdt).plus(num);
       const nextInitial = new Dec(wallet.initial_balance_usdt).plus(num);
-      this.stmts.topUpWallet.run(toDbNum(nextBal), toDbNum(nextInitial), now, 'default');
-      return this.recordEquitySnapshot(now);
+      this.stmts.topUpWallet.run(toDbNum(nextBal), toDbNum(nextInitial), now, uid);
+      return this.recordEquitySnapshot(now, uid);
     });
 
     const summary = tx();
-    this._emitPortfolioEvent('wallet_topup', { summary });
+    this._emitPortfolioEvent('wallet_topup', { userId: uid, summary });
     return summary;
   }
 
-  updateFeeRates(rates = {}) {
-    const wallet = this.stmts.getWallet.get('default');
+  updateFeeRates(rates = {}, userIdArg = null) {
+    const uid = resolveUserId(userIdArg ?? rates.userId);
+    const wallet = this._ensureWalletRow(uid);
     const parseRate = (val, fallback, name) => {
       if (val === undefined || val === null) return fallback;
       const num = Number(val);
@@ -1620,16 +1682,17 @@ class PaperTradeEngine extends EventEmitter {
     );
 
     const now = Date.now();
-    this.stmts.updateWalletFees.run(nextSpot, nextMaker, nextTaker, now, 'default');
-    const summary = this.getSummary();
-    this._emitPortfolioEvent('wallet_fees_updated', { summary });
+    this.stmts.updateWalletFees.run(nextSpot, nextMaker, nextTaker, now, uid);
+    const summary = this.getSummary(uid);
+    this._emitPortfolioEvent('wallet_fees_updated', { userId: uid, summary });
     return summary.wallet;
   }
 
-  getJournal() {
-    const tradeRows = this.stmts.getAllTradesDesc.all();
-    const orderRows = this.stmts.getAllOrders.all();
-    const snapshotRows = this.stmts.getEquitySnapshots.all();
+  getJournal(userId = 'default') {
+    const uid = resolveUserId(userId);
+    const tradeRows = this.stmts.getAllTradesDesc.all(uid);
+    const orderRows = this.stmts.getAllOrders.all(uid);
+    const snapshotRows = this.stmts.getEquitySnapshots.all(uid);
 
     const trades = tradeRows.map((r) => mapTradeRow(r));
     const orderHistory = orderRows.map((r) => mapOrderRow(r));
@@ -1697,8 +1760,9 @@ class PaperTradeEngine extends EventEmitter {
     };
   }
 
-  exportCsv() {
-    const tradeRows = this.stmts.getAllTradesDesc.all();
+  exportCsv(userId = 'default') {
+    const uid = resolveUserId(userId);
+    const tradeRows = this.stmts.getAllTradesDesc.all(uid);
     const trades = tradeRows.map((r) => mapTradeRow(r));
 
     const headers = [
