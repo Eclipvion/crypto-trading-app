@@ -629,25 +629,25 @@ function App() {
               onClick={() => switchViewMode('market')}
               sx={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
             >
-              <EclipvionLogo size={30} showBadge badgeText="TRADE" />
+              <EclipvionLogo size={30} showBadge badgeText="PRO" />
             </Box>
 
             <Box
               sx={{
                 display: { xs: 'none', xl: 'inline-flex' },
-                bgcolor: 'rgba(247, 166, 0, 0.12)',
-                color: '#F7A600',
-                fontSize: '0.68rem',
+                bgcolor: 'rgba(56, 189, 248, 0.12)',
+                color: 'var(--brand-ice)',
+                fontSize: '0.66rem',
                 px: 1.15,
                 py: 0.18,
                 borderRadius: '6px',
-                border: '1px solid rgba(247, 166, 0, 0.35)',
+                border: '1px solid rgba(56, 189, 248, 0.35)',
                 fontFamily: "'Space Grotesk', sans-serif",
                 fontWeight: 800,
-                letterSpacing: '0.5px',
+                letterSpacing: '0.06em',
               }}
             >
-              PAPER &amp; LIVE PRO
+              PAPER &amp; LIVE
             </Box>
           </Box>
 
@@ -820,30 +820,31 @@ function App() {
                 onClick={() => openAuthModal(isAuthenticated ? 'profile' : 'register')}
                 startIcon={
                   isAuthenticated ? (
-                    <VerifiedUserIcon sx={{ fontSize: '15px !important', color: '#0ECB81' }} />
+                    <VerifiedUserIcon sx={{ fontSize: '15px !important', color: 'var(--brand-sky)' }} />
                   ) : (
-                    <PersonOutlineIcon sx={{ fontSize: '16px !important', color: '#0B0E11' }} />
+                    <PersonOutlineIcon sx={{ fontSize: '16px !important', color: '#F8FAFC' }} />
                   )
                 }
                 sx={{
-                  py: 0.4,
-                  px: { xs: 1.05, sm: 1.35 },
+                  py: 0.42,
+                  px: { xs: 1.05, sm: 1.4 },
                   minWidth: 0,
                   borderRadius: '8px',
                   fontSize: '0.73rem',
                   fontWeight: 800,
                   ...(isAuthenticated
                     ? {
-                        borderColor: 'rgba(14, 203, 129, 0.45)',
-                        bgcolor: 'rgba(14, 203, 129, 0.1)',
-                        color: '#0ECB81',
+                        borderColor: 'rgba(56, 189, 248, 0.45)',
+                        bgcolor: 'rgba(56, 189, 248, 0.1)',
+                        color: '#F8FAFC',
                       }
                     : {
-                        background: 'linear-gradient(90deg, #F7A600 0%, #FFB800 100%)',
-                        color: '#0B0E11',
-                        boxShadow: '0 3px 12px rgba(247, 166, 0, 0.3)',
+                        background: 'linear-gradient(135deg, #38BDF8 0%, #2563EB 100%)',
+                        color: '#F8FAFC',
+                        boxShadow: '0 4px 14px rgba(37, 99, 235, 0.38)',
                         '&:hover': {
-                          background: 'linear-gradient(90deg, #FFB800 0%, #FFD147 100%)',
+                          background: 'linear-gradient(135deg, #60CEFB 0%, #3B82F6 100%)',
+                          boxShadow: '0 6px 18px rgba(56, 189, 248, 0.45)',
                         },
                       }),
                 }}

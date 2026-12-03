@@ -53,8 +53,8 @@
   gap: 12px;
   padding: 12px 16px;
   border-radius: 12px;
-  background: linear-gradient(90deg, rgba(255, 171, 0, 0.09) 0%, rgba(0, 229, 255, 0.07) 55%, rgba(18, 22, 33, 0.9) 100%);
-  border: 1px solid rgba(255, 171, 0, 0.28);
+  background: linear-gradient(90deg, rgba(56, 189, 248, 0.1) 0%, rgba(37, 99, 235, 0.08) 55%, rgba(18, 22, 33, 0.92) 100%);
+  border: 1px solid rgba(56, 189, 248, 0.3);
   min-width: 0;
   max-width: 100%;
   box-sizing: border-box;

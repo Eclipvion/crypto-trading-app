@@ -206,9 +206,9 @@ function Sidebar({
                     fontSize: '0.62rem',
                     fontWeight: 800,
                     fontFamily: "'JetBrains Mono', monospace",
-                    bgcolor: 'rgba(0, 229, 255, 0.15)',
-                    color: '#00e5ff',
-                    border: '1px solid rgba(0, 229, 255, 0.3)',
+                    bgcolor: 'rgba(56, 189, 248, 0.15)',
+                    color: 'var(--brand-sky)',
+                    border: '1px solid rgba(56, 189, 248, 0.35)',
                   }}
                 >
                   {item.badgeCount}

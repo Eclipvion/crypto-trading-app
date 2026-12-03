@@ -62,14 +62,14 @@ function WalletBalance({ onOpenPortfolio, isActive = false }) {
   const totalPnl = uPnl + rPnl;
   const totalPnlPct = initial > 0 ? (totalPnl / initial) * 100 : 0;
   const isPositive = totalPnl >= 0;
-  const accentColor = isPositive ? '#0ECB81' : '#F6465D';
+  const accentColor = isPositive ? '#00e676' : '#ff3d00';
 
   const spark = useMemo(
     () => buildSparklineGeometry(isAuthenticated ? equityCurve : [], initial),
     [isAuthenticated, equityCurve, initial]
   );
 
-  // ── BEFORE SIGN UP / LOGIN: Pro Exchange Branding Poster Card (Zero Overlap!) ──
+  // ── BEFORE SIGN UP / LOGIN: "Candle Hex" Eclipvion Paper Branding Card ──
   if (!isAuthenticated) {
     return (
       <Tooltip
@@ -90,7 +90,7 @@ function WalletBalance({ onOpenPortfolio, isActive = false }) {
           }}
         >
           <Box className="wallet-header">
-            <EclipvionLogo size={22} />
+            <EclipvionLogo size={24} />
             <Box component="span" className="wallet-sim-pill">
               PAPER
             </Box>
@@ -100,11 +100,11 @@ function WalletBalance({ onOpenPortfolio, isActive = false }) {
             <Typography
               sx={{
                 fontFamily: "'Space Grotesk', sans-serif",
-                fontWeight: 900,
-                fontSize: '0.84rem',
+                fontWeight: 800,
+                fontSize: '0.82rem',
                 lineHeight: 1.25,
-                color: '#F7A600',
-                letterSpacing: '0.2px',
+                color: '#F8FAFC',
+                letterSpacing: '0.02em',
               }}
             >
               Trade With Eclipvion
@@ -113,14 +113,14 @@ function WalletBalance({ onOpenPortfolio, isActive = false }) {
               variant="caption"
               sx={{
                 display: 'block',
-                color: '#cbd5e1',
-                fontSize: '0.66rem',
+                color: '#94A3B8',
+                fontSize: '0.65rem',
                 fontWeight: 600,
                 lineHeight: 1.35,
                 mt: 0.25,
               }}
             >
-              Spot &amp; 125x Futures Paper Trading • 24/7 Live DB Engine
+              Spot &amp; 125x Futures Paper Trading • 24/7 DB Engine
             </Typography>
           </Box>
 
@@ -131,14 +131,14 @@ function WalletBalance({ onOpenPortfolio, isActive = false }) {
                 px: 0.7,
                 py: 0.15,
                 borderRadius: '4px',
-                fontSize: '0.56rem',
+                fontSize: '0.55rem',
                 fontWeight: 800,
-                bgcolor: 'rgba(14, 203, 129, 0.14)',
-                color: '#0ECB81',
-                border: '1px solid rgba(14, 203, 129, 0.3)',
+                bgcolor: 'rgba(56, 189, 248, 0.14)',
+                color: 'var(--brand-sky)',
+                border: '1px solid rgba(56, 189, 248, 0.34)',
               }}
             >
-              REAL MARKET FEED
+              PRO TERMINAL
             </Box>
             <Box
               component="span"
@@ -146,10 +146,10 @@ function WalletBalance({ onOpenPortfolio, isActive = false }) {
                 px: 0.7,
                 py: 0.15,
                 borderRadius: '4px',
-                fontSize: '0.56rem',
+                fontSize: '0.55rem',
                 fontWeight: 800,
                 bgcolor: 'rgba(255, 255, 255, 0.05)',
-                color: '#94a3b8',
+                color: '#94A3B8',
                 border: '1px solid rgba(255, 255, 255, 0.1)',
               }}
             >
@@ -165,7 +165,7 @@ function WalletBalance({ onOpenPortfolio, isActive = false }) {
               openAuthModal('register');
             }}
           >
-            Sign Up / Start Trading →
+            Sign Up / Trade →
           </button>
         </Box>
       </Tooltip>
@@ -195,7 +195,7 @@ function WalletBalance({ onOpenPortfolio, isActive = false }) {
           <Box className="wallet-header-left">
             <AccountBalanceWalletIcon className="wallet-icon" />
             <Typography variant="caption" className="wallet-title">
-              EQUITY
+              PAPER EQUITY
             </Typography>
           </Box>
           <Box
@@ -205,12 +205,7 @@ function WalletBalance({ onOpenPortfolio, isActive = false }) {
               e.stopPropagation();
               openAuthModal('profile');
             }}
-            sx={{
-              cursor: 'pointer',
-              color: '#0ECB81 !important',
-              background: 'rgba(14, 203, 129, 0.12) !important',
-              borderColor: 'rgba(14, 203, 129, 0.35) !important',
-            }}
+            sx={{ cursor: 'pointer' }}
           >
             @{user?.username}
           </Box>

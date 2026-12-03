@@ -995,11 +995,10 @@ function PortfolioView({
         sx={{
           p: { xs: 2, sm: 2.5 },
           background: isAuthenticated
-            ? 'linear-gradient(135deg, rgba(247, 166, 0, 0.12) 0%, rgba(14, 203, 129, 0.08) 100%)'
-            : 'linear-gradient(135deg, rgba(247, 166, 0, 0.18) 0%, rgba(14, 18, 28, 0.98) 62%, rgba(247, 166, 0, 0.08) 100%)',
-          border: isAuthenticated
-            ? '1px solid rgba(14, 203, 129, 0.35)'
-            : '1px solid rgba(247, 166, 0, 0.48)',
+            ? 'linear-gradient(135deg, rgba(56, 189, 248, 0.12) 0%, rgba(37, 99, 235, 0.08) 100%)'
+            : 'linear-gradient(135deg, rgba(56, 189, 248, 0.16) 0%, rgba(14, 18, 28, 0.98) 62%, rgba(37, 99, 235, 0.12) 100%)',
+          border: '1px solid rgba(56, 189, 248, 0.42)',
+          boxShadow: '0 8px 28px rgba(0, 0, 0, 0.36), 0 0 16px rgba(56, 189, 248, 0.14)',
           display: 'flex',
           flexWrap: 'wrap',
           alignItems: 'center',
@@ -1013,10 +1012,10 @@ function PortfolioView({
             <Typography
               sx={{
                 fontFamily: "'Space Grotesk', sans-serif",
-                fontWeight: 900,
-                fontSize: { xs: '1.1rem', sm: '1.35rem' },
-                letterSpacing: '0.5px',
-                background: 'linear-gradient(90deg, #FFD147 0%, #F7A600 55%, #0ECB81 100%)',
+                fontWeight: 800,
+                fontSize: { xs: '1.08rem', sm: '1.3rem' },
+                letterSpacing: '0.03em',
+                background: 'linear-gradient(135deg, #F8FAFC 0%, #38BDF8 60%, #2563EB 100%)',
                 WebkitBackgroundClip: 'text',
                 WebkitTextFillColor: 'transparent',
               }}
@@ -1032,11 +1031,11 @@ function PortfolioView({
               }
               sx={{
                 height: 22,
-                fontSize: '0.65rem',
+                fontSize: '0.64rem',
                 fontWeight: 800,
-                color: isAuthenticated ? '#0ECB81' : '#F7A600',
-                bgcolor: isAuthenticated ? 'rgba(14,203,129,0.14)' : 'rgba(247,166,0,0.16)',
-                borderColor: isAuthenticated ? 'rgba(14,203,129,0.4)' : 'rgba(247,166,0,0.45)',
+                color: 'var(--brand-ice)',
+                bgcolor: 'rgba(37, 99, 235, 0.22)',
+                borderColor: 'rgba(56, 189, 248, 0.42)',
               }}
             />
           </Box>
@@ -1054,26 +1053,26 @@ function PortfolioView({
               startIcon={<PersonAddAlt1Icon />}
               onClick={() => openAuthModal('register')}
               sx={{
-                fontWeight: 900,
+                fontWeight: 800,
                 px: 2.2,
-                background: 'linear-gradient(90deg, #F7A600 0%, #FFB800 100%)',
-                color: '#0B0E11',
-                boxShadow: '0 4px 14px rgba(247, 166, 0, 0.3)',
+                background: 'linear-gradient(135deg, #38BDF8 0%, #2563EB 100%)',
+                color: '#F8FAFC',
+                boxShadow: '0 4px 14px rgba(37, 99, 235, 0.4)',
                 '&:hover': {
-                  background: 'linear-gradient(90deg, #FFB800 0%, #FFD147 100%)',
+                  background: 'linear-gradient(135deg, #60CEFB 0%, #3B82F6 100%)',
                 },
               }}
             >
-              Sign Up &amp; Start Trading
+              Sign Up / Trade
             </Button>
             <Button
               variant="outlined"
               onClick={() => openAuthModal('login')}
               sx={{
                 fontWeight: 800,
-                borderColor: 'rgba(247, 166, 0, 0.45)',
-                color: '#F7A600',
-                '&:hover': { borderColor: '#F7A600', bgcolor: 'rgba(247, 166, 0, 0.08)' },
+                borderColor: 'rgba(56, 189, 248, 0.45)',
+                color: 'var(--brand-sky)',
+                '&:hover': { borderColor: 'var(--brand-sky)', bgcolor: 'rgba(56, 189, 248, 0.08)' },
               }}
             >
               Log In
@@ -1083,11 +1082,11 @@ function PortfolioView({
           <Button
             size="small"
             variant="outlined"
-            startIcon={<VerifiedUserIcon sx={{ color: '#0ECB81' }} />}
+            startIcon={<VerifiedUserIcon sx={{ color: 'var(--brand-sky)' }} />}
             onClick={() => openAuthModal('profile')}
             sx={{
-              borderColor: 'rgba(14, 203, 129, 0.45)',
-              color: '#0ECB81',
+              borderColor: 'rgba(56, 189, 248, 0.45)',
+              color: '#F8FAFC',
               fontWeight: 800,
             }}
           >
@@ -1107,17 +1106,17 @@ function PortfolioView({
               px: 1.2,
               py: 0.4,
               borderRadius: '99px',
-              bgcolor: 'rgba(255, 171, 0, 0.16)',
-              border: '1px solid rgba(255, 171, 0, 0.45)',
-              color: '#ffab00',
+              bgcolor: 'rgba(37, 99, 235, 0.2)',
+              border: '1px solid rgba(56, 189, 248, 0.42)',
+              color: 'var(--brand-ice)',
               fontFamily: "'Space Grotesk', sans-serif",
               fontWeight: 800,
               fontSize: '0.72rem',
               letterSpacing: '0.7px',
             }}
           >
-            <ScienceIcon sx={{ fontSize: 15 }} />
-            PAPER TRADING SIMULATOR (REAL MARKET PRICES)
+            <ScienceIcon sx={{ fontSize: 15, color: 'var(--brand-sky)' }} />
+            PAPER TRADING PRO (REAL MARKET PRICES)
           </Box>
 
           {/* Storage Mode Badge */}
@@ -1152,7 +1151,7 @@ function PortfolioView({
             variant={isAuthenticated ? 'outlined' : 'contained'}
             startIcon={
               isAuthenticated ? (
-                <VerifiedUserIcon sx={{ fontSize: 15, color: '#00e676' }} />
+                <VerifiedUserIcon sx={{ fontSize: 15, color: 'var(--brand-sky)' }} />
               ) : (
                 <PersonAddAlt1Icon sx={{ fontSize: 15 }} />
               )
@@ -1165,11 +1164,14 @@ function PortfolioView({
               borderRadius: '99px',
               ...(isAuthenticated
                 ? {
-                    borderColor: 'rgba(0, 230, 118, 0.4)',
-                    bgcolor: 'rgba(0, 230, 118, 0.08)',
-                    color: '#00e676',
+                    borderColor: 'rgba(56, 189, 248, 0.42)',
+                    bgcolor: 'rgba(56, 189, 248, 0.1)',
+                    color: '#F8FAFC',
                   }
-                : {}),
+                : {
+                    background: 'linear-gradient(135deg, #38BDF8 0%, #2563EB 100%)',
+                    color: '#F8FAFC',
+                  }),
             }}
           >
             {isAuthenticated
@@ -1523,14 +1525,14 @@ function PortfolioView({
             </Typography>
             <Chip
               size="small"
-              label="DEMO EXECUTION"
+              label="PAPER PRO"
               sx={{
                 height: 20,
                 fontSize: '0.62rem',
                 fontWeight: 800,
-                color: '#ffab00',
-                bgcolor: 'rgba(255,171,0,0.1)',
-                borderColor: 'rgba(255,171,0,0.3)',
+                color: 'var(--brand-ice)',
+                bgcolor: 'rgba(37, 99, 235, 0.2)',
+                borderColor: 'rgba(56, 189, 248, 0.38)',
               }}
             />
           </Box>
@@ -2003,16 +2005,17 @@ function PortfolioView({
               onClick={() => openAuthModal('register')}
               sx={{
                 py: 1.25,
-                fontWeight: 900,
+                fontWeight: 800,
                 letterSpacing: '0.4px',
-                background: 'linear-gradient(90deg, #F7A600 0%, #FFB800 100%)',
-                color: '#0B0E11',
+                background: 'linear-gradient(135deg, #38BDF8 0%, #2563EB 100%)',
+                color: '#F8FAFC',
+                boxShadow: '0 4px 14px rgba(37, 99, 235, 0.38)',
                 '&:hover': {
-                  background: 'linear-gradient(90deg, #FFB800 0%, #FFD147 100%)',
+                  background: 'linear-gradient(135deg, #60CEFB 0%, #3B82F6 100%)',
                 },
               }}
             >
-              Sign Up / Log In to Start Paper Trading →
+              Sign Up / Trade →
             </Button>
           ) : (
             <Button

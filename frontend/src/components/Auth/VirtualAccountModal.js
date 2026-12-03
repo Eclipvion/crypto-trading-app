@@ -283,7 +283,8 @@ function VirtualAccountModal() {
       PaperProps={{
         sx: {
           bgcolor: '#0D111A',
-          border: '1px solid rgba(247, 166, 0, 0.4)',
+          border: '1px solid rgba(56, 189, 248, 0.42)',
+          boxShadow: '0 16px 48px rgba(0, 0, 0, 0.65), 0 0 24px rgba(56, 189, 248, 0.16)',
           borderRadius: 3,
         },
       }}
@@ -477,7 +478,7 @@ function VirtualAccountModal() {
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <Button
                     size="small"
-                    sx={{ color: '#F7A600', fontSize: '0.78rem', fontWeight: 700 }}
+                    sx={{ color: 'var(--brand-sky)', fontSize: '0.78rem', fontWeight: 700 }}
                     onClick={() => {
                       setResetIdentifier(loginId);
                       setResetOtpSent(false);
@@ -491,15 +492,16 @@ function VirtualAccountModal() {
                     variant="contained"
                     disabled={busy}
                     sx={{
-                      fontWeight: 900,
-                      background: 'linear-gradient(90deg, #F7A600 0%, #FFB800 100%)',
-                      color: '#0B0E11',
+                      fontWeight: 800,
+                      background: 'linear-gradient(135deg, #38BDF8 0%, #2563EB 100%)',
+                      color: '#F8FAFC',
+                      boxShadow: '0 4px 14px rgba(37, 99, 235, 0.38)',
                       '&:hover': {
-                        background: 'linear-gradient(90deg, #FFB800 0%, #FFD147 100%)',
+                        background: 'linear-gradient(135deg, #60CEFB 0%, #3B82F6 100%)',
                       },
                     }}
                   >
-                    {busy ? <CircularProgress size={18} /> : 'Log In & Start Session'}
+                    {busy ? <CircularProgress size={18} sx={{ color: '#F8FAFC' }} /> : 'Log In & Start Session'}
                   </Button>
                 </Box>
               </Box>
@@ -583,15 +585,16 @@ function VirtualAccountModal() {
                   disabled={busy}
                   sx={{
                     mt: 0.5,
-                    fontWeight: 900,
-                    background: 'linear-gradient(90deg, #F7A600 0%, #FFB800 100%)',
-                    color: '#0B0E11',
+                    fontWeight: 800,
+                    background: 'linear-gradient(135deg, #38BDF8 0%, #2563EB 100%)',
+                    color: '#F8FAFC',
+                    boxShadow: '0 4px 14px rgba(37, 99, 235, 0.38)',
                     '&:hover': {
-                      background: 'linear-gradient(90deg, #FFB800 0%, #FFD147 100%)',
+                      background: 'linear-gradient(135deg, #60CEFB 0%, #3B82F6 100%)',
                     },
                   }}
                 >
-                  {busy ? <CircularProgress size={18} /> : 'Create Account & Get 6-Digit OTP'}
+                  {busy ? <CircularProgress size={18} sx={{ color: '#F8FAFC' }} /> : 'Create Account & Get 6-Digit OTP'}
                 </Button>
               </Box>
             )}

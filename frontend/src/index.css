@@ -1,5 +1,13 @@
 :root {
-  --bg-main: #08090d;
+  /* Core Eclipvion Brand Palette ("Candle Hex") */
+  --brand-blue: #2563EB;
+  --brand-sky: #38BDF8;
+  --brand-ice: #BAE6FD;
+  --bg-base: #08090D;
+  --brand-gradient: linear-gradient(135deg, var(--brand-sky) 0%, var(--brand-blue) 100%);
+  --brand-glow: 0 0 12px rgba(56, 189, 248, 0.45);
+
+  --bg-main: var(--bg-base);
   --bg-paper: #121621;
   --bg-card: #181d2a;
   --bg-hover: #222838;

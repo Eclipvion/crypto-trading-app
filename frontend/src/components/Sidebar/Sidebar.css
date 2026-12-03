@@ -97,15 +97,15 @@
 }
 
 .sidebar-item.active {
-  background-color: rgba(0, 229, 255, 0.08) !important;
+  background: linear-gradient(90deg, rgba(56, 189, 248, 0.14) 0%, rgba(37, 99, 235, 0.04) 100%) !important;
 }
 
 .sidebar-item.active .sidebar-item-icon {
-  color: var(--neon-cyan) !important;
+  color: var(--brand-sky) !important;
 }
 
 .sidebar-item.active .sidebar-item-text {
-  color: var(--neon-cyan) !important;
+  color: #F8FAFC !important;
   font-weight: 700 !important;
 }
 
@@ -115,8 +115,8 @@
   top: 0;
   height: 100%;
   width: 3px;
-  background: var(--neon-cyan);
-  box-shadow: 0 0 10px var(--neon-cyan);
+  background: linear-gradient(180deg, var(--brand-sky) 0%, var(--brand-blue) 100%);
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.65);
 }
 
 /* Scrollable widgets area */
