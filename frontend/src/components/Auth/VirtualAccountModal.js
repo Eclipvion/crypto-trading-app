@@ -75,6 +75,8 @@ function VirtualAccountModal() {
   const [pendingUsername, setPendingUsername] = useState('');
   const [otpCode, setOtpCode] = useState('');
   const [previewOtpCode, setPreviewOtpCode] = useState('');
+  const [dispatchMode, setDispatchMode] = useState('');
+  const [smtpErrorMsg, setSmtpErrorMsg] = useState('');
   const [recoveryKeyIssued, setRecoveryKeyIssued] = useState('');
   const [copiedText, setCopiedText] = useState('');
 
@@ -118,20 +120,27 @@ function VirtualAccountModal() {
       pushToast({
         severity: 'success',
         type: 'AUTH_LOGIN',
-        message: `Signed in to Virtual Account @${res?.user?.username || loginId.trim()}`,
+        message: `Welcome back, @${res?.user?.username || loginId.trim()}`,
       });
       setLoginPassword('');
       closeAuthModal();
     } catch (err) {
       if (err?.verificationRequired) {
-        setPendingEmail(err.email || loginId.trim());
+        const targetEmail = err.email || loginId.trim();
+        setPendingEmail(targetEmail);
         setPendingUsername(err.username || '');
+        setDispatchMode(err.dispatchMode || '');
+        setSmtpErrorMsg(err.smtpError || '');
         setPreviewOtpCode(err.verificationPreviewCode || '');
         setOtpCode('');
         setMode('verify');
-        setInfoMsg('Enter your 6-digit verification code to activate your Virtual Account.');
+        setInfoMsg(
+          err.dispatchMode === 'smtp_email'
+            ? `A 6-digit verification code has been sent to ${targetEmail}. Check your Inbox or Spam folder.`
+            : 'Enter the 6-digit verification code below to activate your account.'
+        );
       } else {
-        setErrorMsg(err?.message || 'Sign in failed. Ensure backend server is running.');
+        setErrorMsg(err?.message || 'Sign in failed. Please check your credentials and try again.');
       }
     } finally {
       setBusy(false);
@@ -151,15 +160,22 @@ function VirtualAccountModal() {
         password: regPassword,
         startingBalanceUsdt: Number(regBalance) || 10000,
       });
-      setPendingEmail(res?.user?.email || regEmail.trim());
+      const targetEmail = res?.user?.email || regEmail.trim();
+      setPendingEmail(targetEmail);
       setPendingUsername(res?.user?.username || regUsername.trim());
+      setDispatchMode(res?.dispatchMode || '');
+      setSmtpErrorMsg(res?.smtpError || '');
       setPreviewOtpCode(res?.verificationPreviewCode || '');
       setRecoveryKeyIssued(res?.recoveryKey || '');
       setOtpCode('');
       setMode('verify');
-      setInfoMsg('Account created in local SQLite! Verify the 6-digit security code below.');
+      setInfoMsg(
+        res?.dispatchMode === 'smtp_email'
+          ? `6-digit verification code sent to ${targetEmail}. Please check your Inbox or Spam folder.`
+          : 'Account created! Enter the 6-digit verification code below to activate your account.'
+      );
     } catch (err) {
-      setErrorMsg(err?.message || 'Registration failed. Ensure backend server is running.');
+      setErrorMsg(err?.message || 'Registration failed. Please try again.');
     } finally {
       setBusy(false);
     }
@@ -178,7 +194,7 @@ function VirtualAccountModal() {
       pushToast({
         severity: 'success',
         type: 'AUTH_VERIFIED',
-        message: `Virtual Account @${res?.user?.username} verified & activated!`,
+        message: `Account @${res?.user?.username} verified and ready to trade!`,
       });
       setOtpCode('');
       setPreviewOtpCode('');
@@ -200,10 +216,14 @@ function VirtualAccountModal() {
         username: pendingUsername,
         purpose,
       });
-      if (res?.verificationPreviewCode) {
-        setPreviewOtpCode(res.verificationPreviewCode);
-      }
-      setInfoMsg('Fresh 6-digit verification code generated!');
+      setDispatchMode(res?.dispatchMode || '');
+      setSmtpErrorMsg(res?.smtpError || '');
+      setPreviewOtpCode(res?.verificationPreviewCode || '');
+      setInfoMsg(
+        res?.dispatchMode === 'smtp_email'
+          ? `New 6-digit verification code sent to ${res?.email || target}!`
+          : 'A new 6-digit verification code has been generated.'
+      );
     } catch (err) {
       setErrorMsg(err?.message || 'Could not resend verification code');
     } finally {
@@ -221,8 +241,14 @@ function VirtualAccountModal() {
     try {
       const res = await forgotPassword({ identifier: resetIdentifier.trim() });
       setResetOtpSent(true);
+      setDispatchMode(res?.dispatchMode || '');
+      setSmtpErrorMsg(res?.smtpError || '');
       setPreviewOtpCode(res?.verificationPreviewCode || '');
-      setInfoMsg('6-digit password reset code issued!');
+      setInfoMsg(
+        res?.dispatchMode === 'smtp_email'
+          ? `6-digit password reset code sent to ${res?.email || resetIdentifier.trim()}.`
+          : '6-digit password reset code generated below.'
+      );
     } catch (err) {
       setErrorMsg(err?.message || 'Account not found');
     } finally {
@@ -299,12 +325,7 @@ function VirtualAccountModal() {
         }}
       >
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
-          <EclipvionLogo size={30} showBadge badgeText="PAPER" />
-          <Box sx={{ display: { xs: 'none', sm: 'block' } }}>
-            <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block' }}>
-              Tab Session • 24/7 Backend SQLite DB (No Web Cache)
-            </Typography>
-          </Box>
+          <EclipvionLogo size={30} showBadge badgeText="PAPER" showTagline />
         </Box>
         <IconButton size="small" onClick={closeAuthModal} sx={{ color: 'text.secondary' }}>
           <CloseIcon fontSize="small" />
@@ -412,7 +433,7 @@ function VirtualAccountModal() {
 
             <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
               <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                Closing the tab or signing out ends the UI session, while your open trades &amp; TP/SL keep running 24/7 in Backend SQLite!
+                Your open positions, limit orders, and TP/SL triggers stay active 24/7 even after you sign out.
               </Typography>
               <Button
                 size="small"
@@ -425,12 +446,12 @@ function VirtualAccountModal() {
                   pushToast({
                     severity: 'info',
                     type: 'AUTH_LOGOUT',
-                    message: 'Session closed — your open trades continue running 24/7 in Backend SQLite DB',
+                    message: 'Signed out — your open positions continue running 24/7',
                   });
                   closeAuthModal();
                 }}
               >
-                Log Out (End Session)
+                Log Out
               </Button>
             </Box>
           </Box>
@@ -447,7 +468,7 @@ function VirtualAccountModal() {
                 sx={{ mb: 2, borderBottom: '1px solid rgba(255,255,255,0.08)' }}
               >
                 <Tab label="Sign In" sx={{ fontWeight: 700 }} />
-                <Tab label="Create Virtual Account" sx={{ fontWeight: 700 }} />
+                <Tab label="Create Account" sx={{ fontWeight: 700 }} />
               </Tabs>
             )}
 
@@ -460,7 +481,7 @@ function VirtualAccountModal() {
                 <TextField
                   size="small"
                   label="Email or Username"
-                  placeholder="e.g. ali_trader or ali@example.com"
+                  placeholder="abcd@abcd.com or username"
                   value={loginId}
                   onChange={(e) => setLoginId(e.target.value)}
                   required
@@ -470,6 +491,7 @@ function VirtualAccountModal() {
                   size="small"
                   type="password"
                   label="Password"
+                  placeholder="Enter your password"
                   value={loginPassword}
                   onChange={(e) => setLoginPassword(e.target.value)}
                   required
@@ -485,7 +507,7 @@ function VirtualAccountModal() {
                       setMode('reset');
                     }}
                   >
-                    Forgot Password / Use Recovery Key?
+                    Forgot Password?
                   </Button>
                   <Button
                     type="submit"
@@ -501,7 +523,7 @@ function VirtualAccountModal() {
                       },
                     }}
                   >
-                    {busy ? <CircularProgress size={18} sx={{ color: '#F8FAFC' }} /> : 'Log In & Start Session'}
+                    {busy ? <CircularProgress size={18} sx={{ color: '#F8FAFC' }} /> : 'Sign In'}
                   </Button>
                 </Box>
               </Box>
@@ -517,7 +539,7 @@ function VirtualAccountModal() {
                   <TextField
                     size="small"
                     label="Username"
-                    placeholder="ali_trader"
+                    placeholder="username"
                     value={regUsername}
                     onChange={(e) => setRegUsername(e.target.value.replace(/\s+/g, ''))}
                     required
@@ -525,7 +547,7 @@ function VirtualAccountModal() {
                   <TextField
                     size="small"
                     label="Display Name"
-                    placeholder="Ali Trader"
+                    placeholder="Full Name"
                     value={regDisplayName}
                     onChange={(e) => setRegDisplayName(e.target.value)}
                   />
@@ -534,7 +556,7 @@ function VirtualAccountModal() {
                   size="small"
                   type="email"
                   label="Email Address"
-                  placeholder="ali@example.com"
+                  placeholder="abcd@abcd.com"
                   value={regEmail}
                   onChange={(e) => setRegEmail(e.target.value)}
                   required
@@ -544,6 +566,7 @@ function VirtualAccountModal() {
                   size="small"
                   type="password"
                   label="Password (min 6 chars)"
+                  placeholder="At least 6 characters"
                   value={regPassword}
                   onChange={(e) => setRegPassword(e.target.value)}
                   required
@@ -605,20 +628,34 @@ function VirtualAccountModal() {
                 onSubmit={handleVerifyOtpSubmit}
                 sx={{ display: 'flex', flexDirection: 'column', gap: 1.75 }}
               >
-                <Typography sx={{ fontWeight: 800, color: '#00e5ff' }}>
+                <Typography sx={{ fontWeight: 800, color: 'var(--brand-sky)' }}>
                   Verify 6-Digit Security Code
                 </Typography>
                 <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-                  Account: <strong>{pendingEmail || pendingUsername}</strong> (valid for 10 minutes)
+                  {dispatchMode === 'smtp_email' ? (
+                    <>
+                      We sent a 6-digit verification code to <strong>{pendingEmail}</strong>. Please enter it below within 10 minutes.
+                    </>
+                  ) : (
+                    <>
+                      Account: <strong>{pendingEmail || pendingUsername}</strong> (expires in 10 minutes)
+                    </>
+                  )}
                 </Typography>
+
+                {smtpErrorMsg && (
+                  <Alert severity="warning" sx={{ py: 0.5 }}>
+                    Email delivery failed ({smtpErrorMsg}). Use the verification code below or check SMTP credentials.
+                  </Alert>
+                )}
 
                 {previewOtpCode && (
                   <Box
                     sx={{
                       p: 1.5,
                       borderRadius: 2,
-                      bgcolor: 'rgba(0, 229, 255, 0.08)',
-                      border: '1px dashed rgba(0, 229, 255, 0.4)',
+                      bgcolor: 'rgba(56, 189, 248, 0.08)',
+                      border: '1px dashed rgba(56, 189, 248, 0.42)',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
@@ -627,8 +664,8 @@ function VirtualAccountModal() {
                     }}
                   >
                     <Box>
-                      <Typography variant="caption" sx={{ color: '#00e5ff', fontWeight: 800, display: 'block' }}>
-                        INSTANT LOCAL SECURITY OTP ($0 ZERO-SMTP MODE)
+                      <Typography variant="caption" sx={{ color: 'var(--brand-sky)', fontWeight: 800, display: 'block' }}>
+                        INSTANT VERIFICATION CODE
                       </Typography>
                       <Typography
                         sx={{
@@ -739,6 +776,7 @@ function VirtualAccountModal() {
                 <TextField
                   size="small"
                   label="Registered Email or Username"
+                  placeholder="abcd@abcd.com or username"
                   value={resetIdentifier}
                   onChange={(e) => setResetIdentifier(e.target.value)}
                   required

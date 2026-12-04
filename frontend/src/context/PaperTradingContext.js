@@ -353,7 +353,7 @@ export function PaperTradingProvider({ children }) {
       pushToast({
         severity: 'info',
         type: 'ORDER_CANCELLED',
-        message: 'Pending limit order cancelled in Backend SQLite DB',
+        message: 'Pending limit order cancelled',
       });
       return res;
     },
@@ -371,7 +371,7 @@ export function PaperTradingProvider({ children }) {
       pushToast({
         severity: 'success',
         type: 'TPSL_UPDATED',
-        message: '24/7 Server TP / SL triggers saved in Backend SQLite DB',
+        message: '24/7 Take Profit / Stop Loss triggers updated',
       });
       return res;
     },
@@ -402,7 +402,7 @@ export function PaperTradingProvider({ children }) {
       pushToast({
         severity: 'info',
         type: 'WALLET_RESET',
-        message: `Virtual Account reset to $${Number(initialBalanceUsdt).toLocaleString()} USDT in SQLite DB`,
+        message: `Paper Wallet reset to $${Number(initialBalanceUsdt).toLocaleString()} USDT`,
       });
       return res;
     },
@@ -417,7 +417,7 @@ export function PaperTradingProvider({ children }) {
       pushToast({
         severity: 'success',
         type: 'WALLET_TOPUP',
-        message: `Added +$${Number(amountUsdt).toLocaleString()} USDT to SQLite Virtual Wallet`,
+        message: `Added +$${Number(amountUsdt).toLocaleString()} USDT to Paper Wallet`,
       });
       return res;
     },
@@ -432,7 +432,7 @@ export function PaperTradingProvider({ children }) {
       pushToast({
         severity: 'success',
         type: 'FEES_UPDATED',
-        message: 'Simulated fee schedule saved to SQLite DB',
+        message: 'Fee schedule updated',
       });
       return res;
     },

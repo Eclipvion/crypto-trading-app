@@ -229,6 +229,8 @@ function createApp(options = {}) {
       username: err?.username || undefined,
       expiresAt: err?.expiresAt || undefined,
       dispatchMode: err?.dispatchMode || undefined,
+      smtpConfigured: err?.smtpConfigured !== undefined ? err.smtpConfigured : undefined,
+      smtpError: err?.smtpError || undefined,
       verificationPreviewCode: err?.verificationPreviewCode || undefined,
       retryAfterSec: err?.retryAfterSec || undefined,
     });

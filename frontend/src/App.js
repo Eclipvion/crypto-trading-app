@@ -809,8 +809,8 @@ function App() {
             <Tooltip
               title={
                 isAuthenticated
-                  ? `Virtual Account @${authUser?.username} (Verified Local SQLite) — click for Profile & Statement Report`
-                  : 'Sign In or Create Free Virtual Paper Trading Account (6-Digit OTP + Local DB)'
+                  ? `Account @${authUser?.username} — View Profile & Download Statement`
+                  : 'Sign In or Create Free Paper Trading Account'
               }
               arrow
             >

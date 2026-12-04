@@ -1041,8 +1041,8 @@ function PortfolioView({
           </Box>
           <Typography variant="body2" sx={{ color: 'text.secondary', fontSize: '0.84rem' }}>
             {isAuthenticated
-              ? `Active Tab Session for @${authUser?.username} — 100% stored in Backend SQLite DB (zero browser cache). Your open positions, limit orders, and TP/SL keep running 24/7 on the server even if you close this tab or log out!`
-              : 'Trade Spot & 125x Futures on real live market prices with zero financial risk. Balance stays $0.00 until you Sign Up or Log In — once logged in, your session stays active until Logout or Tab Close while your trades run 24/7 in Backend SQLite DB!'}
+              ? `Welcome back, @${authUser?.username}. Your open positions, pending limit orders, and TP/SL triggers remain active 24/7 on live market prices even if you close the tab or sign out.`
+              : 'Trade Spot & 125x Futures on real live market prices with zero financial risk. Sign up or log in to fund your Paper Wallet and start trading with 24/7 automated TP/SL execution.'}
           </Typography>
         </Box>
 
@@ -1119,9 +1119,9 @@ function PortfolioView({
             PAPER TRADING PRO (REAL MARKET PRICES)
           </Box>
 
-          {/* Storage Mode Badge */}
+          {/* 24/7 Automated Engine Badge */}
           <Tooltip
-            title="All virtual wallets, open positions, limit orders, TP/SL triggers, and trade journals are stored 100% in Backend SQLite DB (zero browser localStorage/IndexedDB cache) and run 24/7 even when the tab closes."
+            title="Your open positions, pending limit orders, and TP/SL triggers execute automatically 24/7 on live market prices even when you sign out or close the tab."
             arrow
           >
             <Box
@@ -1142,7 +1142,7 @@ function PortfolioView({
               }}
             >
               <StorageIcon sx={{ fontSize: 14 }} />
-              24/7 BACKEND SQLITE DB (NO WEB CACHE)
+              24/7 AUTOMATED ENGINE
             </Box>
           </Tooltip>
 

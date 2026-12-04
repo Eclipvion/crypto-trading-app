@@ -297,6 +297,8 @@ function createAuthService(options = {}) {
       verificationRequired: true,
       expiresAt: otpDispatch.expiresAt,
       dispatchMode: otpDispatch.dispatchMode,
+      smtpConfigured: otpDispatch.smtpConfigured,
+      smtpError: otpDispatch.smtpError || null,
       verificationPreviewCode: otpDispatch.verificationPreviewCode,
     };
   }
@@ -354,6 +356,8 @@ function createAuthService(options = {}) {
       purpose,
       expiresAt: otpDispatch.expiresAt,
       dispatchMode: otpDispatch.dispatchMode,
+      smtpConfigured: otpDispatch.smtpConfigured,
+      smtpError: otpDispatch.smtpError || null,
       verificationPreviewCode: otpDispatch.verificationPreviewCode,
     };
   }
@@ -379,7 +383,7 @@ function createAuthService(options = {}) {
         bypassCooldown: true,
       });
       throw new AuthError(
-        'Please verify your 6-digit security code to activate your Virtual Account',
+        'Please enter the 6-digit verification code to activate your account',
         403,
         'ACCOUNT_UNVERIFIED',
         {
@@ -388,6 +392,8 @@ function createAuthService(options = {}) {
           username: row.username,
           expiresAt: otpDispatch.expiresAt,
           dispatchMode: otpDispatch.dispatchMode,
+          smtpConfigured: otpDispatch.smtpConfigured,
+          smtpError: otpDispatch.smtpError || null,
           verificationPreviewCode: otpDispatch.verificationPreviewCode,
         }
       );
@@ -430,6 +436,8 @@ function createAuthService(options = {}) {
       username: row.username,
       expiresAt: otpDispatch.expiresAt,
       dispatchMode: otpDispatch.dispatchMode,
+      smtpConfigured: otpDispatch.smtpConfigured,
+      smtpError: otpDispatch.smtpError || null,
       verificationPreviewCode: otpDispatch.verificationPreviewCode,
     };
   }
