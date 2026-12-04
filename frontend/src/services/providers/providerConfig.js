@@ -3,8 +3,32 @@
  * 100% Free, Key-less Public Exchange Endpoints + Local Tier-0 Backend Gateway
  */
 
+const RUNTIME_BACKEND_SESSION_KEY = 'eclipvion_runtime_backend_url';
+
+function getRuntimeBackendOverride() {
+  if (typeof window === 'undefined') return '';
+  try {
+    const params = new URLSearchParams(window.location.search || '');
+    const fromQuery = (params.get('backend') || '').trim();
+    if (fromQuery && /^https?:\/\//i.test(fromQuery)) {
+      const cleaned = fromQuery.replace(/\/+$/, '');
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.setItem(RUNTIME_BACKEND_SESSION_KEY, cleaned);
+      }
+      return cleaned;
+    }
+    if (typeof sessionStorage !== 'undefined') {
+      return (sessionStorage.getItem(RUNTIME_BACKEND_SESSION_KEY) || '').trim();
+    }
+  } catch (_e) {
+    // ignore storage/url errors
+  }
+  return '';
+}
+
 function resolveBackendEndpoints() {
-  const rawEnv = (process.env.REACT_APP_BACKEND_URL || '').trim();
+  const runtimeOverride = getRuntimeBackendOverride();
+  const rawEnv = runtimeOverride || (process.env.REACT_APP_BACKEND_URL || '').trim();
   const isSameOrigin = rawEnv === 'same-origin' || rawEnv === '/';
 
   const browserHost =
@@ -13,7 +37,14 @@ function resolveBackendEndpoints() {
       : 'localhost';
   const isHttpsPage =
     typeof window !== 'undefined' && window.location?.protocol === 'https:';
-  const defaultHttpBase = `${isHttpsPage ? 'https' : 'http'}://${browserHost}:5000`;
+  const isStaticCloudHost = /\.(github\.io|netlify\.app|vercel\.app|pages\.dev)$/i.test(
+    browserHost
+  );
+
+  // On local/LAN dev, auto-pair with <current-host>:5000; on static HTTPS hosts (GitHub Pages), use configured REACT_APP_BACKEND_URL
+  const defaultHttpBase = isStaticCloudHost
+    ? 'http://localhost:5000'
+    : `${isHttpsPage ? 'https' : 'http'}://${browserHost}:5000`;
 
   const httpBase = isSameOrigin
     ? ''

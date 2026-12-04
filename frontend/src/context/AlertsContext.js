@@ -446,8 +446,9 @@ export function AlertsProvider({ children }) {
   // Check existing PushSubscription if Service Worker already registered
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const swUrl = `${process.env.PUBLIC_URL || ''}/sw.js`;
     navigator.serviceWorker
-      .getRegistration('/sw.js')
+      .getRegistration(swUrl)
       .then((reg) => (reg ? reg.pushManager.getSubscription() : null))
       .then((sub) => {
         if (sub) {
@@ -799,7 +800,8 @@ export function AlertsProvider({ children }) {
       throw new Error('VAPID public key unavailable from backend server.');
     }
 
-    const registration = await navigator.serviceWorker.register('/sw.js');
+    const swUrl = `${process.env.PUBLIC_URL || ''}/sw.js`;
+    const registration = await navigator.serviceWorker.register(swUrl);
     await navigator.serviceWorker.ready;
 
     let subscription = await registration.pushManager.getSubscription();
