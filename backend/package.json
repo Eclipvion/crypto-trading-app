@@ -3,6 +3,9 @@
   "version": "2.0.0",
   "description": "Eclipvion Trade Free-Only Real-Time Market Gateway, TA Worker, SQLite Paper Engine & VAPID Push Hub",
   "main": "server.js",
+  "engines": {
+    "node": ">=22.5.0"
+  },
   "scripts": {
     "start": "node server.js",
     "start:cluster": "node cluster.js",
